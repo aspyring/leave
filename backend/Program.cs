@@ -14,9 +14,9 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.JwtBearer", LogLe
     .AddFilter("Microsoft.EntityFrameworkCore.Database", LogLevel.None)
     .AddFilter("Microsoft.EntityFrameworkCore.Query", LogLevel.None)
     .AddFilter("Npgsql", LogLevel.None);
-builder.Services.AddControllers().AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
+builder.Services.AddControllers().AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddLeaveJwt();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();

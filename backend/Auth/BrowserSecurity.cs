@@ -54,13 +54,15 @@ public sealed class BrowserSecurity
             && (!HasSingleHeader(request, "Origin", Origin) || !HasSingleHeader(request, CsrfHeader, "1")))
         {
             logger.LogWarning("CSRF validation rejected a request ({TraceId})", context.TraceIdentifier);
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "CSRF validation failed")
+                .ExecuteAsync(context);
             return;
         }
 
         if (!request.IsHttps && !(LocalHttp && IsLoopbackHost(request.Host.Host)))
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "HTTPS is required")
+                .ExecuteAsync(context);
             return;
         }
 

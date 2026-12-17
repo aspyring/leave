@@ -2,6 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Leave.Api.Auth;
+using Leave.Api.Data;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Leave.Api.Tests;
 
@@ -57,12 +62,61 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         using var client = fixture.Factory.CreateClient();
         using var anonymous = await client.GetAsync($"/api/test-only/{allowed}");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var fallback = await client.GetAsync("/api/test-only/fallback");
+        Assert.Equal(HttpStatusCode.Unauthorized, fallback.StatusCode);
         using var login = await LoginAsync(client, email, ApiFixture.DemoPassword);
         login.EnsureSuccessStatusCode();
         using var accepted = await client.GetAsync($"/api/test-only/{allowed}");
         Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
         using var denied = await client.GetAsync($"/api/test-only/{forbidden}");
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginUpgradesLegacyHashAndPreservesPasswordWhitespace()
+    {
+        const string password = "  Test-only legacy password  ";
+        using var client = fixture.Factory.CreateClient();
+        using var scope = fixture.Factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var account = new User { Email = "legacy@example.test", DisplayName = "Legacy Test", PasswordHash = "" };
+        var legacy = new PasswordHasher<User>(Options.Create(new PasswordHasherOptions
+        {
+            CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2
+        }));
+        account.PasswordHash = legacy.HashPassword(account, password);
+        database.Users.Add(account);
+        await database.SaveChangesAsync();
+
+        using var response = await LoginAsync(client, account.Email, password);
+        response.EnsureSuccessStatusCode();
+        var updated = await database.Users.AsNoTracking().SingleAsync(u => u.Id == account.Id);
+        Assert.NotEqual(account.PasswordHash, updated.PasswordHash);
+        Assert.NotEqual(password, updated.PasswordHash);
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+        Assert.Equal(PasswordVerificationResult.Success, hasher.VerifyHashedPassword(updated, updated.PasswordHash, password));
+    }
+
+    [Fact]
+    public async Task CurrentUserRejectsChangedRoleWithoutClaimingGlobalRevocation()
+    {
+        using var client = fixture.Factory.CreateClient();
+        using var scope = fixture.Factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var account = new User { Email = "role-change@example.test", DisplayName = "Role Test", PasswordHash = "" };
+        account.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>()
+            .HashPassword(account, ApiFixture.DemoPassword);
+        database.Users.Add(account);
+        await database.SaveChangesAsync();
+        using var login = await LoginAsync(client, account.Email, ApiFixture.DemoPassword);
+        login.EnsureSuccessStatusCode();
+
+        account.Role = UserRole.Manager;
+        await database.SaveChangesAsync();
+        using var me = await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+        using var oldPolicy = await client.GetAsync("/api/test-only/employee");
+        Assert.Equal(HttpStatusCode.NoContent, oldPolicy.StatusCode);
     }
 
     internal static async Task<HttpResponseMessage> SendPostAsync(HttpClient client, string path, HttpContent? content = null,

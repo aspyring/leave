@@ -26,7 +26,10 @@ internal static class JwtAuthentication
                     ValidateIssuerSigningKey = true,
                     ValidAlgorithms = [JwtTokenService.Algorithm],
                     ValidIssuer = JwtTokenService.Issuer,
+                    ValidateIssuer = true,
                     ValidAudience = JwtTokenService.Audience,
+                    ValidateAudience = true,
+                    IgnoreTrailingSlashWhenValidatingAudience = false,
                     RequireSignedTokens = true,
                     RequireExpirationTime = true,
                     ValidateLifetime = true,
@@ -65,17 +68,23 @@ internal static class JwtAuthentication
                         }
                         return Task.CompletedTask;
                     },
-                    OnChallenge = context => LogRejectionAsync(context.HttpContext, "Authentication required"),
-                    OnForbidden = context => LogRejectionAsync(context.HttpContext, "Role authorization rejected")
+                    OnChallenge = context =>
+                    {
+                        context.HandleResponse();
+                        context.Response.Headers.WWWAuthenticate = JwtBearerDefaults.AuthenticationScheme;
+                        return RejectAsync(context.HttpContext, StatusCodes.Status401Unauthorized, "Authentication required");
+                    },
+                    OnForbidden = context => RejectAsync(context.HttpContext, StatusCodes.Status403Forbidden,
+                        "Role authorization rejected")
                 };
             });
     }
 
-    private static Task LogRejectionAsync(HttpContext context, string outcome)
+    private static Task RejectAsync(HttpContext context, int status, string outcome)
     {
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Leave.Api.Security");
         logger.LogInformation("{Outcome} ({TraceId})", outcome, context.TraceIdentifier);
-        return Task.CompletedTask;
+        return Results.Problem(statusCode: status).ExecuteAsync(context);
     }
 
     public static bool TryGetUserId(ClaimsPrincipal? principal, out long userId) =>
