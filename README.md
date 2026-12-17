@@ -1,1 +1,1177 @@
-# leave
+<!--
+Delete every guidance comment like this one before submitting, and search the file for "TODO" to make sure nothing is left unfilled.
+-->
+
+# Leave Management
+
+A leave-management app where an employee requests time off, a manager approves or rejects it, and the employee can return later to see the saved outcome. Planned for the take-home assessment for Grubbs Co. (Product Full Stack Engineer).
+
+| | |
+|---|---|
+| Repository | TODO |
+| Task board (GitHub Project) | TODO |
+| Initial plan snapshot | TODO (link to dated evidence, see [section 8](#8-task-tracking-and-evidence)) |
+| Pull request | TODO |
+| Submitted | TODO |
+| Planning status | Written planning and system design complete (D1–D49 confirmed); local infrastructure implemented and verified; application features pending. |
+
+## Contents
+
+1. [Product summary](#1-product-summary)
+2. [Setup guide](#2-setup-guide)
+3. [Plan](#3-plan)
+   - [Verification plan](#37-verification-plan)
+   - [Definition of Done](#definition-of-done)
+   - [Requirements](#39-requirements)
+     - [Functional requirements](#functional-requirements)
+     - [Non-functional requirements](#non-functional-requirements)
+4. [Decision log](#4-decision-log)
+5. [Framework and technology choices](#5-framework-and-technology-choices)
+6. [The journey](#6-the-journey)
+7. [Rules and assumptions](#7-rules-and-assumptions)
+8. [Task tracking and evidence](#8-task-tracking-and-evidence)
+9. [QA record](#9-qa-record)
+10. [Defects, fixes and retests](#10-defects-fixes-and-retests)
+11. [Status and limitations](#11-status-and-limitations)
+12. [Effort and AI record](#12-effort-and-ai-record)
+13. [System design](#13-system-design)
+    - [Use case diagram](#131-use-case-diagram)
+    - [Use case traceability](#use-case-traceability)
+    - [Entity relationship diagram](#132-entity-relationship-diagram)
+    - [Class diagram](#133-class-diagram)
+    - [Data flow diagram](#134-data-flow-diagram)
+    - [Design deliverables](#135-design-deliverables)
+
+---
+
+## 1. Product summary
+
+<!-- Two or three sentences: who it is for, the core outcome, and what you chose to leave out. -->
+
+The application is intended for employees who need to request time off and managers who need to review those requests. It provides a shared, persistent record of requests and decisions, replacing informal messages. The planned scope excludes reporting hierarchies, payroll integration and statutory eligibility or accrual calculations.
+
+---
+
+## 2. Setup guide
+
+This setup covers the infrastructure for [issue #6](https://github.com/aspyring/leave/issues/6). It starts the frontend, API and PostgreSQL. Authentication, seed accounts, migrations and leave workflows are not implemented yet.
+
+### Prerequisites
+
+Use Docker with Linux containers and Docker Compose v2 or v5. Verified on Windows with Docker Desktop **4.102.0**, Docker Engine **29.10.1** and Compose **v5.8.1**. Host Node.js and .NET are only needed for checks outside Docker.
+
+### Clone and configure
+
+```powershell
+git clone https://github.com/aspyring/leave.git
+cd leave
+Copy-Item .env.example .env
+```
+
+Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup. On macOS or Linux, use `cp .env.example .env` to copy it.
+
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER` | Name and user for the local PostgreSQL database (both default to `leave`). |
+| `POSTGRES_PASSWORD` | Required local database password, supplied to PostgreSQL and the API, never the frontend. |
+| `FRONTEND_ORIGIN` | Exact browser origin the API allows through credentialed CORS. Defaults to `http://localhost:3000`; omit the trailing slash. |
+| `NEXT_PUBLIC_API_BASE_URL` | Browser-facing API origin. Defaults to `http://localhost:8080`. Next.js embeds it at build time; rebuild the frontend after changing it. |
+
+Use `localhost` and the same scheme for both browser URLs; do not mix `localhost` and `127.0.0.1`. These HTTP defaults are for local use only. PostgreSQL initializes its database/user/password on an empty volume; editing those variables later does not update an existing database.
+
+### Build and start
+
+```powershell
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 120
+docker compose ps
+```
+
+| Service | Address / check |
+|---|---|
+| Frontend | [http://localhost:3000](http://localhost:3000); select **Check API and database**. Expected: “API and PostgreSQL are reachable.” |
+| ASP.NET Core API | [http://localhost:8080/api/health](http://localhost:8080/api/health) for API liveness, or [http://localhost:8080/api/health/database](http://localhost:8080/api/health/database) for the database round trip. Both return `{"status":"ok"}` when available; the database endpoint returns HTTP 503 when it cannot connect. |
+| PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
+
+The frontend and API bind to host loopback only. Next.js serves the page; the browser makes the credentialed request directly to ASP.NET Core, which runs a read-only `SELECT 1` against PostgreSQL. There is no Next.js proxy or application data setup.
+
+### Stop and reset
+
+```powershell
+docker compose down       # stops containers, keeps data
+docker compose down -v    # destructive: deletes the database volume
+```
+
+The PostgreSQL 18 named volume mounts at `/var/lib/postgresql`, which contains its version-specific data directory. Use ordinary `down` to preserve it.
+
+### Tests
+
+Host build checks, using the SDK in [global.json](./global.json) and Node.js 24.13.0:
+
+```powershell
+dotnet restore backend/Leave.Api.csproj --locked-mode
+dotnet build backend/Leave.Api.csproj --no-restore
+cd frontend
+npm ci
+npm run lint -- --max-warnings 0
+npm run build
+npm run typecheck
+```
+
+API integration tests are deferred until there is application behaviour to test ([D33](#d33)). See the [QA record](#9-qa-record) for full assessment scenarios.
+
+### Infrastructure verification
+
+Verified on 2026-12-18 from the working tree on `main` (base `eae992e`). A fresh clone cannot yet include these uncommitted changes; full clean-checkout verification remains open.
+
+| Check | Observed result |
+|---|---|
+| Build and versions ([QA41](#qa41)) | Local backend build, frontend lint, production build and strict type check passed. Both container builds passed with lockfiles. .NET SDK 10.0.404 (C# 14 default), ASP.NET Core 10.0.15, Npgsql 10.0.4, Node.js 24.13.0, Next.js 16.5.3, React 19.3.1, TypeScript 5.9.3, Tailwind CSS 4.3.5 and PostgreSQL 18.7. shadcn/ui was initialized with CLI 4.24.1. |
+| Startup and exposure ([QA26](#qa26), infrastructure subset) | All services started. Frontend and API published only on `127.0.0.1`; PostgreSQL was healthy and had no published port. |
+| Connectivity ([QA42](#qa42), infrastructure subset) | Browser health check reached the API directly. A request with the configured origin received credentialed CORS headers; a different localhost port did not. With PostgreSQL stopped, API liveness stayed at HTTP 200 and the database probe returned HTTP 503. After restart the probe returned HTTP 200. |
+| Persistence ([QA9](#qa9), infrastructure subset) | Wrote a disposable PostgreSQL marker row, ran `docker compose down` and `docker compose up -d --wait --wait-timeout 120`, read the same marker, then removed the probe table. No leave data was tested. |
+
+---|---|
+| Frontend | Planned: `http://localhost:3000` (loopback only; confirm port during initialisation) |
+| Backend API | Planned: `http://localhost:8080` (loopback only; confirm port during initialisation) |
+| PostgreSQL | Compose network only; no published host port |
+
+Use the same hostname and scheme for both browser-facing URLs. The ports above are proposed defaults, not verified setup instructions. Configure the frontend API base URL and the API trusted frontend origin consistently; see [D46](#d46)–[D49](#d49).
+
+### Seeded test users
+
+Synthetic accounts for assessment only.
+
+| Role | Username / email | Password |
+|---|---|---|
+| Employee 1 | TODO | TODO |
+| Employee 2 | TODO | TODO |
+| Manager | TODO | TODO |
+
+### Stop and reset
+
+```bash
+docker compose down       # stops containers, keeps data
+docker compose down -v    # destructive: deletes the database volume
+```
+
+TODO: any other reset or reseed command.
+
+### Tests
+
+Planned automated API integration tests: xUnit, `WebApplicationFactory` and PostgreSQL Testcontainers ([D33](#d33)). TODO: document the exact test command and Docker prerequisites once the test project exists. Manual QA remains mandatory; see [3.7](#37-verification-plan) and [section 9](#9-qa-record).
+
+### Clean-checkout verification
+
+| Item | Result |
+|---|---|
+| Date verified | TODO |
+| Commands run on a fresh clone | TODO |
+| What worked | TODO |
+| What was not verified | TODO |
+
+---
+
+## 3. Plan
+
+This section contains the consolidated pre-coding plan, with decisions D1–D36 confirmed on 2026-12-17. Commit and retain this baseline before feature coding; record subsequent changes in [3.8 Changes to the plan](#38-changes-to-the-plan). The [requirements](#39-requirements) formalise the planned scope. Implementation details, source verification and delivery evidence remain open; see [scope boundaries](#scope-boundaries-and-open-decisions).
+
+### 3.1 Journey map
+
+The planned journey uses role-specific dashboards and a shared layout ([D30](#d30)). Feedback follows [D31](#d31). Optional capabilities remain subject to [3.5 Priorities](#35-priorities).
+
+| Step | Employee | Manager | What is saved |
+|---|---|---|---|
+| Sign in | Enter credentials; land on employee dashboard | Enter credentials; land on manager dashboard | Existing seeded identity; authenticated session established |
+| Submit a request | Choose type and valid dates, review day count, submit; receive success feedback | — | Pending request and reservation if balances are delivered |
+| Review pending requests | View own requests and their status; view balances if delivered | Open shared pending queue and request details | No state change |
+| Edit or cancel | Edit own pending request if editing is delivered; confirm cancellation | Reload details if another user changes the request | Valid edit or cancellation; reservation adjusted/restored if applicable |
+| Decide (approve / reject) | — | Review current details, confirm decision; enter non-blank reason for rejection | Status, deciding manager, timestamp and rejection reason; reservation retained/restored if applicable |
+| See the outcome later | Sign in again; see saved status and rejection reason where applicable | View general decision history if delivered | Existing decision remains available |
+| Recover from failure | Correct validation errors; retry only where safe; sign in again on expiry | Reload and review after conflict; confirm again before deciding | Failed operations do not partially update requests or balances |
+
+Planned screens and feedback are described in [section 6](#6-the-journey); verify with [QA46](#qa46) and [QA47](#qa47).
+
+### 3.2 Open questions and my answers
+
+<!-- Starter questions: edit, replace and add your own. Answer each with a justified assumption. -->
+
+| # | Open question | My answer / assumption | Why |
+|---|---|---|---|
+| Q1 | Can an employee cancel a pending request? | Yes, while it is still pending. A decided request cannot be cancelled. | Lets employees withdraw a request they no longer need while keeping decided outcomes final. |
+| Q2 | Do weekends and public holidays count as days taken? | No. Weekends and Mauritian public holidays are both excluded from the day count. | Days taken should reflect the working days actually missed. |
+| Q3 | Can requests overlap, and can past dates be requested? | No to both: overlapping requests and requests that start in the past are blocked. | Prevents double-counting days and backdated requests. |
+| Q4 | Is a reason required when a manager rejects? | Yes, a reason is required. | Employees can return later and understand why a request was rejected. |
+| Q5 | Is there a leave balance, and what happens at zero? | Yes, one balance per leave type and calendar year. Days are reserved when a request is submitted and restored if it is rejected or cancelled. A request that exceeds the remaining balance is blocked. | Keeps the balance accurate at every moment, so two pending requests cannot overspend together. |
+| Q6 | Which manager decides: any manager, or the employee's own? | Any manager can decide any pending request. | One shared review queue, with no reporting lines to maintain. |
+| Q7 | Are half days or leave types supported? | Two leave types: annual leave and sick leave, each with its own balance. Half days are supported; a half day counts as 0.5 of a working day. | The proposed amounts use a statutory reference pending primary-source verification (see A1); half days make balances fractional. |
+| Q8 | Can managers request leave for themselves? | No, only employees request leave. | Avoids a manager deciding their own request and keeps the access model simple. |
+| Q9 | What happens for dates outside the years with seeded holidays? | Requests are only accepted within 2026 or 2027 when holiday support is delivered; cross-year requests are rejected. | The day count is never silently wrong. |
+| Q10 | How does an employee pick a half day? | Only as a single-day request, either morning or afternoon. A multi-day request always covers whole days. | Keeps the day count and overlap rules simple. |
+| Q11 | Can an employee edit a pending request? | Yes, while it is still pending. | Fixing a mistake should not need a cancel and resubmit. |
+| Q12 | What does a manager see beyond requests waiting for a decision? | A pending queue plus a history of decided (approved or rejected) requests. | Managers can check earlier outcomes without asking employees. |
+| Q13 | Can a request contain no working days? | No. Reject it with clear feedback. | No working time would be missed. |
+| Q14 | How are yearly balances handled? | Separate allocations per employee, leave type and calendar year, without accrual or carry-over. Reject cross-year requests. | Avoids splitting deductions between years. |
+
+### 3.3 Assumptions
+
+| ID | Assumption | Impact if wrong |
+|---|---|---|
+| A1 | The proposed annual allocation is 22 annual leave days and 15 sick leave days per year, provisionally based on the Mauritius Workers' Rights Act 2019 as amended for a full-time private-sector worker; the statutory basis remains unverified. Eligibility rules (qualifying period, accrual, part-time pro-rata, carry-over) are not modelled. | The seeded balances would need changing; the rules do not depend on the exact numbers. |
+| A2 | Managers share one review queue: any manager can see and decide any pending request. | If managers were scoped to teams, the data model would need a manager-to-employee link and the API an extra check. |
+| A3 | Mauritian public holidays are stored as a seeded list of dates for the years the exercise covers (2026 and 2027; official source and dates: TODO). | Incorrect or incomplete seed dates would produce inaccurate day counts; unsupported years are rejected when holiday support is delivered. |
+| A4 | Three users are seeded: 2 employees and 1 manager, the minimum the brief requires. | The any-manager rule cannot be shown with a second manager; add a seeded user if needed. |
+
+**Source for A1:** Workers' Rights Act 2019 (Act No. 20 of 2019) as amended. Annual leave is described as 22 working days (20 plus 2 additional) and sick leave as 15 working days. Figures checked on 2026-12-17 against secondary summaries only. TODO: confirm against the Act's text (the annual and sick leave sections and later amendments) before submitting. Not legal advice; the rules in this project are proposals for this exercise.
+
+### 3.4 Proposed rules
+
+These are proposals for this exercise, not company policy. R3 balance checks, R4 and R7 apply if FR-08 is delivered; R6 always excludes weekends and excludes public holidays if FR-09 is delivered; R9 applies with FR-09. Half-day clauses in R5 and R10 apply if FR-12 is delivered, edit rules in R11 apply if FR-11 is delivered, and the history portion of R12 applies if FR-10 is delivered. The core role, state, date and integrity rules remain mandatory. See [priorities](#35-priorities) and [requirements](#39-requirements).
+
+| ID | Rule | Enforced in (UI / API / DB) | Rationale |
+|---|---|---|---|
+| R1 | Any manager can approve or reject any pending request; employees cannot decide. | API (role check) and UI | Matches Q6; employees must never reach the decision actions. |
+| R2 | Rejecting a request requires a non-empty reason. | API validation and UI | Matches Q4. |
+| R3 | Each request is for one leave type (annual or sick) and is checked against the remaining balance of that type and calendar year. | API and UI | Matches Q7 and the balance feature. |
+| R4 | Seeded balances per employee per supported calendar year: 22 annual days and 15 sick days (subject to A1 verification). | Seed data | Matches A1. |
+| R5 | A new request is blocked if it starts in the past or overlaps another pending or approved request of the same employee. Overlap is checked at half-day level, so a morning request and an afternoon request on the same date do not overlap. Rejected and cancelled requests do not count. Inclusive calendar date ranges are compared, even if their intersection contains only a non-working date; opposite single-day halves remain compatible when half days are delivered. | API and UI | Matches Q3 and Q7; [D41](#d41). |
+| R6 | Days taken are the working days in the range, excluding weekends and Mauritian public holidays. | API and UI | Matches Q2; the API and UI must show the same number. |
+| R7 | Days are reserved from the balance when a request is submitted, and restored if it is rejected or cancelled. | API | Matches Q5. |
+| R8 | Only employees can submit requests; managers can only decide them. | API (role check) and UI | Matches Q8. |
+| R9 | Requests are only accepted for dates within 2026 or 2027, as covered by the seeded holiday list; other dates are rejected with a clear message. | API and UI | Matches Q9. |
+| R10 | Half days are supported only as a single-day request (morning or afternoon) and count as 0.5 of a working day; balances are tracked in half-day steps. | UI, API and DB | Matches Q7 and Q10; the balance column must hold 0.5 steps. |
+| R11 | An employee can edit their own request only while it is pending. An edit is validated like a new request and the reserved balance is adjusted. | API and UI | Matches Q11. |
+| R12 | Managers can see pending requests and a history of decided (approved or rejected) requests. | API and UI | Matches Q12. |
+| R13 | Employees may cancel only their own pending requests; decided and cancelled requests are terminal. | API and UI | Matches Q1 and the required lifecycle. |
+| R14 | Each approval or rejection records the deciding manager and the decision timestamp. | API and DB | Supports a durable, traceable outcome. |
+| R15 | Employees may access only their own requests. | API and UI | Enforces separation between employees. |
+| R16 | Reject requests containing zero working days. | API and UI | Matches Q13 and D19. |
+| R17 | Reject cross-calendar-year requests. When balances are delivered, maintain one allocation per employee, leave type and year, without accrual or carry-over. | API, UI and DB (balance uniqueness) | Matches Q14 and D20. |
+| R18 | All leave mutations shall acquire the same employee-level database row lock within a transaction before validating and updating requests or balances. | API and DB | [D21](#d21); prevents concurrent overlaps and overspending across leave types. |
+| R19 | Each successful request mutation increments its version. A manager decision must include the reviewed version; a mismatch returns HTTP 409 without changing data. | API, UI and DB | [D22](#d22); prevents stale decisions. |
+| R20 | Leave and holiday dates use date-only values; timestamps are stored in UTC. Past-date validation and displayed timestamps use Indian/Mauritius. | API, UI and DB | [D23](#d23); avoids timezone-dependent date errors. |
+
+### 3.5 Priorities
+
+| Priority | Items |
+|---|---|
+| Must have | Sign in; employee submits a request; manager approves or rejects; employee sees the saved outcome later; local Docker startup; cancel a pending request; record who decided and when; weekend working-day count |
+| Should have | Leave balance, then public-holiday exclusion, in that order of importance; manager history of decided requests; high-risk automated API tests and lightweight performance checks. Mandatory quality and manual QA requirements remain Must. |
+| Could have | Editing pending requests, then half days; these are the first to cut if time runs short. |
+| Future ideas (not committed) | Email notification of a decision; manager views the leave history of a selected employee. Track separately in [section 8](#future-ideas). |
+
+### 3.6 Risks
+
+Risk ratings are qualitative planning estimates (not measured probabilities). Deliver a working core cross-role journey before optional features ([D32](#d32)). Revisit risks during delivery and record actual defects in [section 10](#10-defects-fixes-and-retests).
+
+| ID | Risk | Likelihood | Impact | Mitigation / verification |
+|---|---|---|---|---|
+| K1 | Time runs out | High | High | Deliver Must-have requirements first; defer optional scope explicitly. See [priorities](#35-priorities). |
+| K2 | Docker setup fails on a clean checkout | Medium | High | Establish Compose early; repeat the clean-clone check ([QA26](#qa26)). |
+| K3 | Authentication or authorization vulnerabilities | Medium | High | Enforce backend role and ownership checks, secure cookies and CSRF protection; use direct API checks ([NFR-04](#nfr-04), [QA35](#qa35)). |
+| K4 | Concurrent requests corrupt balances or create overlaps | Medium | High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). |
+| K5 | Manager decides on stale request details | Medium | High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). |
+| K6 | Incorrect holiday calculations | Medium | Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). |
+| K7 | Incorrect annual allocations | Medium | High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). |
+| K8 | Unfamiliar libraries slow delivery | Medium | Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). |
+| K9 | Insufficient QA time | Medium | High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). |
+| K10 | Documentation diverges from implementation | Medium | High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). |
+| K11 | AI-generated code is poorly understood | Medium | High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). |
+
+### 3.7 Verification plan
+
+Manual QA is mandatory; automated API testing is a Should-have supplement, not a replacement. Follow [D33](#d33), [D34](#d34) and the [QA record](#9-qa-record). Test incrementally as each capability is integrated, then run a final regression pass on the delivered scope. Use synthetic data, record the commit and environment, and verify persisted state rather than relying only on the UI.
+
+#### Automated API integration tests
+
+Use xUnit, ASP.NET Core `WebApplicationFactory` and PostgreSQL Testcontainers against a disposable real PostgreSQL database, separate from the normal application database. Use migrations and controlled test fixtures; isolate or reset test state between scenarios. Use controlled dates for boundary tests. Do not substitute an in-memory provider for PostgreSQL-specific concurrency checks. No arbitrary coverage percentage is required; frontend verification remains manual for this assessment.
+
+| Priority | Automated coverage | Related QA |
+|---|---|---|
+| High | Authentication, role and ownership checks, cookie lifecycle and server-side CSRF checks | [QA4](#qa4), [QA5](#qa5), [QA6](#qa6), [QA10](#qa10), [QA11](#qa11), [QA15](#qa15), [QA34](#qa34), [QA35](#qa35) |
+| High | Submission, rejection validation, terminal transitions and competing decisions | [QA1](#qa1), [QA8](#qa8), [QA13](#qa13), [QA29](#qa29) |
+| High | Concurrent overlaps, date validation, working-day calculation and business-date boundaries | [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA39](#qa39), [QA40](#qa40) |
+| If delivered | Balance reservation/restoration, yearly isolation, holidays, editing and half days | [QA19](#qa19), [QA20](#qa20), [QA21](#qa21), [QA22](#qa22), [QA23](#qa23), [QA24](#qa24), [QA25](#qa25), [QA38](#qa38) |
+
+Record the actual automated command, outcomes and omissions in [QA33](#qa33) and the [setup guide](#tests). Verify exact test package versions and Docker access during initialisation. Automated tests do not satisfy the required browser/API/database manual journey on their own.
+
+#### Manual verification and regression
+
+| Layer | Planned checks | Proposed tools |
+|---|---|---|
+| Frontend | Sign in as each role; submit, approve, reject and revisit saved outcomes; check validation, navigation, feedback, error recovery and accessibility. | Chrome or Edge and browser developer tools |
+| API | Exercise valid and invalid calls, authorization, ownership, validation, terminal transitions and competing operations directly. Use separate cookie jars per role and the required Origin/custom header on unsafe requests; check CORS and CSRF ([QA34](#qa34), [QA35](#qa35)). | Postman, curl or VS Code REST Client |
+| Database | Inspect stored requests, decision metadata, any implemented allocations and persistence after a non-destructive restart. | PostgreSQL `psql` |
+| Diagnostics and performance | Inspect safe correlated logs; if performance testing is delivered, run the agreed local workload. | Docker Compose logs; k6 and browser developer tools (proposed) |
+
+Record scenario/preconditions, steps/test data, expected and actual results, Pass/Fail/Not tested and evidence in [section 9](#9-qa-record). Use screenshots, sanitised API responses, database observations or reproducible commands; never capture credentials, tokens or real personal data. Document defects, fixes and observed retests in [section 10](#10-defects-fixes-and-retests). Reserve time for final regression, a clean checkout ([QA26](#qa26)) and the handover review ([QA32](#qa32)). Keep mandatory checks ahead of optional work.
+
+#### Definition of Done
+
+Task-level criteria ([D35](#d35)): complete each applicable check before moving an issue to Done. For a documentation-only task, code and runtime checks may be inapplicable; explain any omitted checks in the issue.
+
+- [ ] Acceptance criteria are satisfied, with relevant FR/NFR and QA IDs referenced.
+- [ ] Code is reviewed and understood; relevant tests are executed and observed results recorded.
+- [ ] Authorization and validation are checked where applicable.
+- [ ] Documentation and diagrams are updated where affected.
+- [ ] Changes are committed with a meaningful message; issue and project status are updated.
+
+These are a reusable task template, not the status of a particular issue. The assessment-level checks are in [submission readiness](#submission-readiness).
+
+### 3.8 Changes to the plan
+
+| Date | What changed | Why |
+|---|---|---|
+| 2026-12-17 | Confirmed frontend choices (D12–D14). | Completed the first planning round. |
+| 2026-12-17 | Confirmed authentication choices (D15–D17). | Completed the second planning round. |
+| 2026-12-17 | Confirmed holiday coverage, zero-working-day validation and yearly allocations (D18–D20). | Resolved business-rule edge cases during planning round 3. |
+| 2026-12-17 | Confirmed concurrency and date/time conventions ([D21](#d21)–[D23](#d23)). | Resolved data integrity risks during planning round 4. |
+| 2026-12-17 | Confirmed supported technology versions, strict TypeScript and simple layered backend architecture ([D24](#d24)–[D26](#d26)). | Reduce setup uncertainty and keep the implementation maintainable. |
+| 2026-12-17 | Confirmed measurable performance goals, accessibility criteria and error handling/logging ([D27](#d27)–[D29](#d29)). | Make quality expectations verifiable without expanding the core workflow. |
+| 2026-12-17 | Confirmed role-specific dashboards, feedback and risk-driven delivery ([D30](#d30)–[D32](#d32)); recorded employee-specific manager history as a future idea. | Complete the planned journey and manage delivery risk without expanding scope. |
+| 2026-12-17 | Confirmed automated and manual verification, completion criteria and a flexible 24-hour budget ([D33](#d33)–[D36](#d36)). | Conclude written planning with a risk-based QA strategy and protect mandatory delivery and evidence time. |
+| 2026-12-17 | Removed the standalone state diagram from the design deliverables ([#4](https://github.com/aspyring/leave/issues/4#event-39762720395)); began the [use case model](#131-use-case-diagram). | Candidate requested a smaller diagram set. Lifecycle rules and QA remain unchanged. |
+| 2026-12-17 | Clarified the [use case actors](#131-use-case-diagram): Guest signs in; authenticated Employee and Manager sign out and access their permitted workflows. | Make the unauthenticated entry point explicit without adding a database role or changing the agreed scope. |
+| 2026-12-17 | Began the [ER model](#132-entity-relationship-diagram) after the use case review. | Derive the proposed schema from the agreed requirements before implementation. |
+| 2026-12-17 | Confirmed ER design choices [D37](#d37)–[D41](#d41); drafted the [class diagram](#133-class-diagram). | Resolve schema choices and translate the approved ER model into backend responsibilities before implementation. Class design was pending review at this point. |
+| 2026-12-18 | Confirmed class design choices [D42](#d42)–[D45](#d45); drafted the [data flow diagram](#134-data-flow-diagram). | Fix backend responsibility boundaries and review authentication transport before implementation. DFD transport choices remained proposed at this point. |
+| 2026-12-18 | Confirmed direct browser-to-API transport, API-owned JWT cookie, CSRF checks and loopback port exposure ([D46](#d46)–[D49](#d49)); concluded system design. | Preserve separate frontend and backend without a forwarding layer; keep PostgreSQL private and make direct API QA reproducible. |
+
+### 3.9 Requirements
+
+These requirements define the planned scope, not completed functionality. The assessment brief is the source of mandatory delivery constraints; the [open questions](#32-open-questions-and-my-answers), [assumptions](#33-assumptions), [proposed rules](#34-proposed-rules) and [decision log](#4-decision-log) define the candidate's product choices. See [3.5 Priorities](#35-priorities) for the delivery order.
+
+**Priority:** Must = essential; Should = deliver after the essential workflow; Could = first to defer if time is limited. Numbers in parentheses preserve the agreed order for balance, holidays, editing and half days. Requirements for deferred features apply only if those features are delivered. Every requirement has planned acceptance checks and links to the [QA record](#9-qa-record); a link is not evidence of a passing test.
+
+#### Functional requirements
+
+| ID | Priority | Source | Requirement | Acceptance criteria | Verification |
+|---|---|---|---|---|---|
+| <a id="fr-01"></a>FR-01 | Must | Brief §5; [D11](#d11) | The system shall allow unauthenticated users to access sign-in and authenticate seeded employees and managers before granting access to protected workflows. Authenticated users shall be able to sign out. | A guest can access login without a session; a valid login per role grants the correct dashboard; invalid credentials leave the user unauthenticated; anonymous access to protected workflows is rejected; logout and expiry return the browser to login. | [QA6](#qa6), [QA10](#qa10), [QA34](#qa34) |
+| <a id="fr-02"></a>FR-02 | Must | Brief §1, §5; [R3](#34-proposed-rules), [R8](#34-proposed-rules) | The system shall allow an employee to submit a leave request for one leave type and a valid date range, initially in Pending status. | A valid submission is stored and displayed; a manager cannot submit. | [QA1](#qa1), [QA7](#qa7), [QA11](#qa11) |
+| <a id="fr-03"></a>FR-03 | Must | Brief §1, §5; [R15](#34-proposed-rules) | The system shall allow employees to view only their own requests and saved outcomes. | After signing in again, the owner sees the decision; another employee cannot retrieve the request. | [QA2](#qa2), [QA3](#qa3), [QA5](#qa5) |
+| <a id="fr-04"></a>FR-04 | Must | Brief §1; [R1](#34-proposed-rules); [A2](#33-assumptions) | The system shall allow managers to view the shared pending queue and approve or reject pending requests. | A manager can decide requests from either employee; employees cannot decide; repeat decisions are blocked. | [QA2](#qa2), [QA3](#qa3), [QA4](#qa4), [QA8](#qa8), [QA12](#qa12) |
+| <a id="fr-05"></a>FR-05 | Must | [R2](#34-proposed-rules), [R14](#34-proposed-rules) | The system shall require a non-blank rejection reason and persist the deciding manager and timestamp for every decision. | Blank rejection is blocked; the reason and decision metadata persist. | [QA3](#qa3), [QA13](#qa13), [QA14](#qa14) |
+| <a id="fr-06"></a>FR-06 | Must | [Q1](#32-open-questions-and-my-answers); [R13](#34-proposed-rules) | The system shall allow an employee to cancel only their own pending request. | Cancellation succeeds for the owner while pending; other users and terminal requests are blocked. | [QA15](#qa15) |
+| <a id="fr-07"></a>FR-07 | Must | [Q2](#32-open-questions-and-my-answers), [Q3](#32-open-questions-and-my-answers); [R5](#34-proposed-rules), [R6](#34-proposed-rules), [R16](#34-proposed-rules), [R17](#34-proposed-rules); [D19–D20](#4-decision-log); [D23](#d23) | The system shall reject invalid or past-starting (relative to Mauritius business date) date ranges and overlapping pending or approved requests for the same employee, and exclude weekends from the day count; reject zero-working-day and cross-calendar-year requests. | Invalid dates, active overlaps, zero-working-day and cross-year requests are rejected; a Friday–Monday range counts as two days when neither is a holiday. | [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| <a id="fr-08"></a>FR-08 | Should (1) | [Q5](#32-open-questions-and-my-answers); [R3](#34-proposed-rules), [R4](#34-proposed-rules), [R7](#34-proposed-rules); [A1](#33-assumptions); [D5](#d5), [D20](#d20); [R17](#34-proposed-rules) | The system shall maintain separate annual and sick leave balances per employee and calendar year, without accrual or carry-over, reserve days on submission, retain the reservation on approval and restore it on rejection or cancellation. | Each supported year has independent seeded balances of 22 and 15 days respectively (subject to A1 verification); insufficient balance is rejected; restoration occurs exactly once. | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38) |
+| <a id="fr-09"></a>FR-09 | Should (2) | [R6](#34-proposed-rules), [R9](#34-proposed-rules); [A3](#33-assumptions); [D4](#d4), [D6](#d6), [D18](#d18) | The system shall exclude seeded Mauritian public holidays and reject date ranges outside 2026 and 2027. | A seeded weekday holiday in each supported year is excluded; an unsupported year is rejected clearly. | [QA21](#qa21), [QA22](#qa22) |
+| <a id="fr-10"></a>FR-10 | Should | [Q12](#32-open-questions-and-my-answers); [R12](#34-proposed-rules) | The system shall allow managers to view approved and rejected request history. | Decided requests leave the pending queue and appear in history. | [QA12](#qa12) |
+| <a id="fr-11"></a>FR-11 | Could (3) | [Q11](#32-open-questions-and-my-answers); [R11](#34-proposed-rules); [D9](#d9) | The system shall allow employees to edit their own pending requests, revalidate the changes and adjust any existing reservation. | Valid edits persist; invalid edits leave the request and balance unchanged; other owners and terminal requests are blocked. | [QA23](#qa23), [QA24](#qa24) |
+| <a id="fr-12"></a>FR-12 | Could (4) | [Q7](#32-open-questions-and-my-answers), [Q10](#32-open-questions-and-my-answers); [R10](#34-proposed-rules); [D7](#d7), [D8](#d8) | The system shall support single-day morning or afternoon leave in 0.5-day increments. | Opposite halves may coexist; matching halves or a full day overlap; half-day multi-date or non-working-day requests are rejected. | [QA25](#qa25) |
+
+#### Non-functional requirements
+
+| ID | Priority | Source | Requirement | Acceptance criteria | Verification |
+|---|---|---|---|---|---|
+| <a id="nfr-01"></a>NFR-01 | Must | Brief §4; [D1](#d1); [D26](#d26); [D42](#d42)–[D45](#d45); [D46](#d46) | The application shall use separate Next.js frontend and ASP.NET Core API services with PostgreSQL as the durable data store; backend controllers, services and EF Core shall have separate responsibilities. The browser shall call ASP.NET Core directly, with no Next.js forwarding or business logic. | A complete browser-to-API-to-database workflow is verified. The code review confirms the agreed layer boundaries. | [QA1](#qa1), [QA2](#qa2), [QA3](#qa3), [QA9](#qa9), [QA42](#qa42) |
+| <a id="nfr-02"></a>NFR-02 | Must | Brief §4, §10; [D24](#d24), [D25](#d25), [D49](#d49) | The repository shall provide separate Dockerfiles, root compose.yaml, example configuration, migrations and repeatable synthetic seed data for at least two employees and one manager; compatible versions shall be pinned and strict TypeScript enabled. Frontend and API host ports shall be loopback-only; PostgreSQL shall have no published host port. | A clean clone starts using the documented commands; restart/reseed does not duplicate users or reset existing data; dependency and type checks pass. | [QA26](#qa26), [QA27](#qa27), [QA41](#qa41) |
+| <a id="nfr-03"></a>NFR-03 | Must | Brief §4; [R14](#34-proposed-rules) | Normal container restarts shall preserve users, requests, decisions and any implemented balances. | Restart without removing volumes and compare stored records. | [QA9](#qa9) |
+| <a id="nfr-04"></a>NFR-04 | Must | Brief §5; [R1](#34-proposed-rules), [R8](#34-proposed-rules), [R15](#34-proposed-rules); [D11](#d11); [D46](#d46)–[D49](#d49) | The API shall enforce authentication, role and ownership checks independently of the UI; credentials and secrets shall be protected. JWTs shall not be exposed to browser JavaScript; ASP.NET Core shall manage the JWT cookie, restrict credentialed CORS to the exact configured frontend origin, and reject unsafe requests without the exact trusted Origin and required custom header (including sign-in and sign-out). | Anonymous and invalid/expired-token calls to protected resources, wrong-role calls and cross-owner calls fail; sign-in remains accessible to guests. Inspect password hashing, cookie flags, CORS, CSRF rejection without mutation, and repository configuration. | [QA4](#qa4), [QA5](#qa5), [QA6](#qa6), [QA10](#qa10), [QA11](#qa11), [QA15](#qa15), [QA28](#qa28), [QA34](#qa34), [QA35](#qa35) |
+| <a id="nfr-05"></a>NFR-05 | Must | Brief §6; [D21](#d21), [D22](#d22) | The API shall enforce validation and atomic state transitions using employee-level row locks and request version checks, preventing conflicting or repeated decisions and, when balances are implemented, overspending or duplicate restoration. | Concurrent decisions or submissions cannot corrupt state or create active overlaps; stale decisions return HTTP 409; failed updates do not change persisted data. | [QA8](#qa8), [QA20](#qa20), [QA24](#qa24), [QA29](#qa29), [QA39](#qa39) |
+| <a id="nfr-06"></a>NFR-06 | Must | Brief §6; [D28](#d28), [D30](#d30), [D31](#d31) | The interface shall be desktop-first and responsive across desktop and tablet widths, with selected WCAG 2.2 AA accessibility criteria, role-specific dashboards with a shared layout, inline validation, success toasts, persistent errors, confirmation dialogs for terminal actions and loading/empty states. | Both roles can navigate by keyboard; focus is visible, labels are associated with inputs, contrast meets applicable AA criteria, statuses are not colour-only, errors identify fields, and dialogs manage focus. Check desktop and tablet layouts, role-specific navigation, safe retry, disabled duplicate-submit controls during mutations and conflict/session-expiry recovery. Full WCAG compliance is not claimed. | [QA30](#qa30), [QA44](#qa44), [QA46](#qa46), [QA47](#qa47) |
+| <a id="nfr-07"></a>NFR-07 | Must | Brief §6, §8; [D23](#d23) | UI, API and database behaviour shall remain consistent, with the API authoritative for access, validation, day counts and saved outcomes; use date-only leave dates and UTC timestamps displayed in Mauritius time. | Compare displayed values and statuses with API responses and persisted records. | [QA1](#qa1), [QA2](#qa2), [QA3](#qa3), [QA7](#qa7), [QA18](#qa18), [QA40](#qa40) |
+| <a id="nfr-08"></a>NFR-08 | Must | Brief §7, §10; [D32](#d32), [D35](#d35) | The delivery shall be traceable through risk-driven ordered tasks, dated progress evidence, incremental commits and at least one reviewed and merged pull request. | Inspect the linked board, initial and progress evidence, commit history, PR validation, task completion evidence, and evidence that future ideas and deferred scope are tracked separately. | [QA31](#qa31) |
+| <a id="nfr-09"></a>NFR-09 | Must | Brief §8, §10; [D34](#d34), [D35](#d35), [D36](#d36) | The root README shall document setup, decisions, executed manual QA, defects, retests, limitations, effort and AI contributions, and link supporting evidence. | Review the README and evidence against the submission readiness checklist; verify setup from a clean clone, record incremental and final manual QA, and distinguish actual effort from the planning budget and untested work. | [QA26](#qa26), [QA32](#qa32) |
+| <a id="nfr-10"></a>NFR-10 | Should | [D10](#d10), [D33](#d33); Brief §9 | High-risk API rules should have repeatable integration tests using xUnit, WebApplicationFactory and real PostgreSQL Testcontainers; frontend QA remains manual. | Run the documented test command against isolated PostgreSQL fixtures; record observed results and disclose omitted coverage. See [automated API integration tests](#automated-api-integration-tests). | [QA33](#qa33) |
+| <a id="nfr-11"></a>NFR-11 | Should | [D27](#d27) | The application should respond promptly under lightweight local load. | After startup, with 1,000 leave requests and 10 concurrent authenticated users, target API p95 at or below 500 ms, typical page loading within 2 seconds and no unexpected server errors. Record machine, workload and measurement method. | [QA43](#qa43) |
+| <a id="nfr-12"></a>NFR-12 | Must | [D29](#d29) | The API shall use centralised exception handling, consistent ProblemDetails responses and structured ILogger console logging with request correlation identifiers; the UI shall show actionable errors without exposing stack traces. | Verify expected HTTP statuses and inspect Docker logs for startup, migration/seed failure, authentication failure, submission, decision, conflict and unexpected exception events; no passwords, JWTs or sensitive leave reasons appear in logs. | [QA45](#qa45) |
+
+#### Scope boundaries and open decisions
+
+- Email notifications and employee-specific manager leave history remain [future ideas](#future-ideas), not committed requirements. General manager decision history remains FR-10 (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
+- The statutory basis for seeded balances and the official holiday dates/source remain unverified (2026 and 2027 are confirmed); see [assumptions](#33-assumptions). These are exercise rules, not a claim of legal compliance.
+- Supported major versions are confirmed in [D24](#d24); exact compatible patch versions and Docker image tags remain to be verified and pinned during initialisation. Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected (D19–D20). Yearly allocations apply if the balance feature is delivered; holiday-year coverage applies if holiday exclusion is delivered. Implementation clarification: if balances are delivered without holidays, only years with seeded allocations have a balance available (2026 and 2027 are planned); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
+- Exact test dependency versions, test commands and performance measurement workload/tools must be verified during implementation and QA. Automated API testing is Should-have; manual QA is mandatory.
+- Local performance targets are confirmed as Should-have in [NFR-11](#nfr-11); they are not a production SLA. No availability percentage is specified.
+- If a feature is deferred, update the [plan changes](#38-changes-to-the-plan), [decision log](#4-decision-log), [shipped rules](#7-rules-and-assumptions) and [status and limitations](#11-status-and-limitations). Do not mark its QA as passed.
+
+---
+
+## 4. Decision log
+
+<!-- Material choices only. Use the compact table for small decisions. For a bigger one, add a full entry below the table (template provided). -->
+
+| ID | Date | Decision | Alternatives considered | Rationale | User impact | Verification |
+|---|---|---|---|---|---|---|
+| <a id="d1"></a>D1 | 2026-12-17 | Backend: ASP.NET Core (C#). Frontend: Next.js with React. | Django (Python) for the backend; Vite + React for the frontend | I can explain and change this stack live; Django was new to me and learning it would cost time inside a 7-day window | None directly; affects delivery speed and reliability | Verify Docker Compose startup from a clean checkout ([QA26](#qa26)); not yet executed |
+| <a id="d2"></a>D2 | 2026-12-17 | Two leave types: annual (22 days) and sick (15 days), based on the Workers' Rights Act 2019 as amended | One generic leave type; invented amounts | Provisional figures for a Mauritian workplace; primary-source verification remains open (A1) | Employees see a separate balance for each type | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d3"></a>D3 | 2026-12-17 | Any manager can decide any pending request | Only the employee's assigned manager decides | Simplest model: one shared review queue | Managers see every pending request | Verify access rules in [QA4](#qa4) and [QA12](#qa12) |
+| <a id="d4"></a>D4 | 2026-12-17 | Day count excludes weekends and Mauritian public holidays | Weekends only | Days taken reflect the working days actually missed | A request spanning a holiday uses fewer days; needs a seeded holiday list | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d5"></a>D5 | 2026-12-17 | Balance is reserved when a request is submitted and restored on rejection or cancellation | Deduct only when approved | Two pending requests cannot overspend the same balance | The balance drops as soon as a request is submitted | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d6"></a>D6 | 2026-12-17 | Only accept dates inside the years that have seeded public holidays | Count weekends only outside those years | The day count is never silently wrong | A request far in the future is rejected with a clear message | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d7"></a>D7 | 2026-12-17 | Half days are supported (0.5 of a working day) | Full days only | Closer to how leave is actually taken | Balances move in half-day steps; overlap checks work at half-day level | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d8"></a>D8 | 2026-12-17 | Half days only as single-day requests (morning or afternoon) | Half days at the start or end of a multi-day range | Simpler day count and overlap rules | A multi-day request always covers whole days | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d9"></a>D9 | 2026-12-17 | Employees can edit a request while it is pending | Cancel and resubmit only | Fixing a mistake takes one step | Edits are re-validated and the reserved balance is adjusted | To be covered by QA scenarios in [section 9](#9-qa-record) |
+| <a id="d10"></a>D10 | 2026-12-17 | Manual QA plus a few automated API tests | Manual QA only | Manual QA proves the whole journey; automated tests re-run the riskiest rules after each change | None directly; protects reliability | Test results recorded in [section 9](#9-qa-record) |
+| <a id="d11"></a>D11 | 2026-12-17 | Sign-in with API-issued JWTs; final cookie transport in [D47](#d47) | Traditional cookie-based server session | Stateless API that is easy to test directly | Users sign in again when the token expires, about 1 hour after signing in | To be covered by QA scenarios in [section 9](#9-qa-record) (anonymous, wrong role, invalid token) |
+| <a id="d12"></a>D12 | 2026-12-17 | Use Next.js App Router | Pages Router | Shared layouts and conventional routing for a new Next.js application | Consistent navigation across role-specific screens | [QA26](#qa26); inspect route structure |
+| <a id="d13"></a>D13 | 2026-12-17 | Use Tailwind CSS and shadcn/ui | Tailwind alone; Material UI; Bootstrap | Reusable, customisable components reduce UI development effort | Consistent interface and keyboard-accessible controls, subject to testing | [QA30](#qa30) |
+| <a id="d14"></a>D14 | 2026-12-17 | Use React state and Context only | TanStack Query; Redux Toolkit | Keeps dependencies and state management simple for the limited scope | Loading, error and post-mutation refresh states must be managed explicitly | [QA1](#qa1), [QA2](#qa2), [QA3](#qa3), [QA30](#qa30) |
+| <a id="d15"></a>D15 | 2026-12-17 | Store JWT in an HttpOnly cookie; ownership and transport finalised in [D46](#d46)–[D48](#d48) | React memory; sessionStorage; localStorage | Prevent direct JavaScript access to the token; protect cookie-authenticated mutations against CSRF | Session survives page refresh | [QA34](#qa34), [QA35](#qa35) |
+| <a id="d16"></a>D16 | 2026-12-17 | One-hour JWT; no refresh token | Refresh tokens; longer expiry | Limit token lifetime and session complexity | Reauthentication on expiry; logout clears cookie but does not revoke a copied token | [QA10](#qa10), [QA34](#qa34) |
+| <a id="d17"></a>D17 | 2026-12-17 | ASP.NET Core `PasswordHasher<TUser>` | BCrypt; Argon2id | Built-in salted, versioned password hashing | No plaintext passwords persisted | [QA28](#qa28) |
+| <a id="d18"></a>D18 | 2026-12-17 | Seed Mauritian public holidays for 2026 and 2027 | 2027 only; dynamic holiday API | Covers the current and following calendar year without an external runtime dependency | Unsupported years are rejected when holiday support is delivered | [QA21](#qa21), [QA22](#qa22) |
+| <a id="d19"></a>D19 | 2026-12-17 | Reject zero-working-day requests | Allow zero-day requests | Avoids meaningless leave requests | Clear validation feedback for non-working-day ranges | [QA36](#qa36) |
+| <a id="d20"></a>D20 | 2026-12-17 | Separate yearly balances; reject cross-year requests; no accrual or carry-over | Single balance; split cross-year deductions; full accrual | Keeps allocations independent and avoids complex accounting | Employees submit separate requests for each year | [QA37](#qa37), [QA38](#qa38) |
+| <a id="d21"></a>D21 | 2026-12-17 | PostgreSQL transactions with employee-level row locking for all leave mutations | Optimistic concurrency alone; serializable transactions | Serialises overlap and balance checks across leave types and years | Concurrent invalid requests are rejected without partial changes | [QA20](#qa20), [QA29](#qa29), [QA39](#qa39) |
+| <a id="d22"></a>D22 | 2026-12-17 | Request version checking; HTTP 409 on stale decisions | Approve latest details; remove editing | Ensures managers decide the version they reviewed | Manager must reload and review changed details | [QA24](#qa24), [QA29](#qa29) |
+| <a id="d23"></a>D23 | 2026-12-17 | C# DateOnly and PostgreSQL date for leave/holiday dates; UTC timestamps; Indian/Mauritius business timezone | UTC business date; datetime for leave dates | Avoids calendar-date conversion errors | Consistent local date validation and timestamp display | [QA40](#qa40) |
+| <a id="d24"></a>D24 | 2026-12-17 | .NET 10 LTS, ASP.NET Core 10, C# 14, EF Core 10, Npgsql EF Core provider 10, Node.js 24 LTS, Next.js 16.x, React 19.x, Tailwind CSS 4.x, compatible stable shadcn/ui components, PostgreSQL 18.x and modern Docker Compose (v2 or v5); pin compatible patch versions during initialisation. | PostgreSQL 17; custom version selection | Supported stack with reproducible dependencies. | Consistent reviewer setup. | [QA26](#qa26), [QA41](#qa41) |
+| <a id="d25"></a>D25 | 2026-12-17 | TypeScript with strict mode. | JavaScript; non-strict TypeScript | Explicit API contracts and safer refactoring. | Fewer avoidable integration errors. | [QA41](#qa41) |
+| <a id="d26"></a>D26 | 2026-12-17 | Simple layered backend: controllers, services and EF Core; DTOs, entities and dependency injection. | Clean Architecture; Vertical Slice Architecture | Clear responsibilities without unnecessary abstractions for the assessment scope. | Easier maintenance and diagnosis. | [QA42](#qa42) |
+| <a id="d27"></a>D27 | 2026-12-17 | Lightweight measurable local performance targets as Should-have. | Qualitative checks only; mandatory formal load testing | Verifiable responsiveness without enterprise infrastructure. | Target responsive screens and API calls under modest load. | [QA43](#qa43) |
+| <a id="d28"></a>D28 | 2026-12-17 | Desktop-first responsive design with selected WCAG 2.2 AA criteria. | Desktop-only; full mobile experience | Supports the brief's keyboard and desktop requirements without claiming full compliance. | Clear, accessible controls and feedback at desktop and tablet widths. | [QA30](#qa30), [QA44](#qa44) |
+| <a id="d29"></a>D29 | 2026-12-17 | Centralised exception handling, ProblemDetails and structured ILogger console logging with correlation identifiers. | Basic handling; Serilog | Consistent errors and diagnostic evidence using built-in tooling. | Actionable feedback without sensitive information or stack traces. | [QA45](#qa45) |
+| <a id="d30"></a>D30 | 2026-12-17 | Role-specific dashboards with shared layout and focused request views. | Separate pages with sidebar navigation; single-page dashboards with modal forms | Keeps the core tasks discoverable without unnecessary administration screens. | Each role lands on relevant actions, with optional views only when delivered. | [QA46](#qa46) |
+| <a id="d31"></a>D31 | 2026-12-17 | Inline validation, success toasts, persistent errors and confirmation dialogs for terminal actions. | Inline feedback only; confirm rejection and cancellation only | Makes outcomes clear and reduces accidental terminal changes. | Users receive actionable feedback and must review changed requests before deciding again. | [QA47](#qa47), [QA44](#qa44), [QA45](#qa45) |
+| <a id="d32"></a>D32 | 2026-12-17 | Risk-driven incremental delivery with an expanded risk register. | Critical risks only | Protects mandatory workflow and QA time; makes mitigations explicit. | A coherent core journey takes precedence over optional features. | [3.6 Risks](#36-risks), [QA31](#qa31), [QA32](#qa32) |
+| <a id="d33"></a>D33 | 2026-12-17 | xUnit, WebApplicationFactory and PostgreSQL Testcontainers; manual frontend QA. | Dedicated PostgreSQL test database; Playwright; manual QA only | A real PostgreSQL instance exercises transaction, locking and persistence behaviour; prioritise high-risk rules. | Improves regression protection without a separate automated browser suite. | [QA33](#qa33), [QA29](#qa29), [QA39](#qa39) |
+| <a id="d34"></a>D34 | 2026-12-17 | Incremental frontend, API and database manual QA with a final regression pass. | Concentrate QA at the end | Exposes integration defects earlier and provides end-to-end evidence required by the brief. | More reliable cross-role workflows and failure recovery. | [3.7](#37-verification-plan), [QA32](#qa32) |
+| <a id="d35"></a>D35 | 2026-12-17 | Task-level Definition of Done and submission readiness checklist. | Submission checklist only | Makes completion evidence explicit throughout delivery, not just at handover. | Reduces incomplete or unverified functionality. | [Definition of Done](#definition-of-done), [QA31](#qa31), [QA32](#qa32) |
+| <a id="d36"></a>D36 | 2026-12-17 | Flexible 24-hour planning budget; record actual effort separately. | No fixed budget; custom allocation | Protects time for design, core delivery, QA and handover within the seven-calendar-day submission window. | Optional features can be deferred to protect the complete core journey. | [Planning budget](#planning-budget), [QA32](#qa32) |
+| <a id="d37"></a>D37 | 2026-12-17 | Generated bigint account and request primary keys; email login identifier | UUIDs; username | Simple relational identifiers and familiar sign-in | Users sign in by email; identifiers are not treated as access controls | [QA10](#qa10), [QA5](#qa5), [QA27](#qa27) |
+| <a id="d38"></a>D38 | 2026-12-17 | Separate leave-type reference table | Enum only | Stable codes and explicit relationships | Annual and sick leave are identifiable choices | [QA1](#qa1), [QA19](#qa19) (conditional balance) |
+| <a id="d39"></a>D39 | 2026-12-17 | Store final decision metadata directly on leave request | Separate decisions table | One final manager decision per request | Saved outcome and manager/timestamp are retrievable | [QA2](#qa2), [QA3](#qa3), [QA14](#qa14) |
+| <a id="d40"></a>D40 | 2026-12-17 | Store allocated and remaining days per employee, leave type and year when balances are delivered | Derive remaining dynamically | Explicit balance reads and atomic reservation updates | Yearly available balance reflects active requests | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38) |
+| <a id="d41"></a>D41 | 2026-12-17 | Compare inclusive calendar date ranges for active overlaps, retaining opposite single-day half exception | Compare working-day periods only | Simpler and predictable overlap validation | Shared non-working dates also conflict; compatible opposite halves remain allowed | [QA17](#qa17), [QA25](#qa25), [QA39](#qa39) |
+| <a id="d42"></a>D42 | 2026-12-18 | Separate authentication, employee and manager controllers; use a shared LeaveRequestService for both roles | Combined leave controller; separate role-specific services | Clear HTTP role boundaries without duplicating business rules | Consistent workflows and access checks | [QA4](#qa4), [QA5](#qa5), [QA42](#qa42) |
+| <a id="d43"></a>D43 | 2026-12-18 | Use a separate pure LeaveCalculator class | Embed calculations in request service | Isolate deterministic date and overlap logic for testing | Consistent working-day calculations | [QA17](#qa17), [QA18](#qa18), [QA21](#qa21), [QA25](#qa25) |
+| <a id="d44"></a>D44 | 2026-12-18 | Conditional LeaveBalanceService shares the request service's scoped DbContext and transaction; no independent commit | Balance logic inside request service | Separate balance responsibilities while preserving atomicity | No partial reservations or duplicate restorations | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38), [QA42](#qa42) |
+| <a id="d45"></a>D45 | 2026-12-18 | Use EF Core DbContext directly in services without generic repositories | Generic repository abstraction | EF Core already provides persistence and change tracking; keep the design simple | Easier maintenance and explanation | [QA42](#qa42) |
+| <a id="d46"></a>D46 | 2026-12-18 | Browser calls ASP.NET Core directly using credentialed CORS; no forwarding layer, BFF or reverse proxy | Next.js Route Handlers; reverse proxy | Explicit frontend/API separation and fewer application layers | Browser can call the API directly; only the backend owns authentication and business rules | [QA1](#qa1), [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) |
+| <a id="d47"></a>D47 | 2026-12-18 | ASP.NET Core sets and clears a host-only HttpOnly JWT cookie, SameSite=Lax, Path=/api, Secure over HTTPS, explicit local HTTP exception only | SameSite=Strict; JavaScript-accessible token storage | Keep JWT out of JavaScript while retaining the session across page reloads within its one-hour lifetime | Login survives page reload; logout clears cookie, not copied JWTs | [QA10](#qa10), [QA34](#qa34) |
+| <a id="d48"></a>D48 | 2026-12-18 | ASP.NET Core requires exact configured Origin and a custom header for unsafe browser requests, including sign-in and sign-out | Signed session-bound double-submit token | Prevent cross-site mutations without a separate token store; CORS alone is not CSRF protection | Legitimate requests succeed; forged or incomplete requests are rejected | [QA35](#qa35), [QA45](#qa45) |
+| <a id="d49"></a>D49 | 2026-12-18 | Publish frontend and API ports on loopback only; PostgreSQL has no published host port | Frontend-only exposure with proxy; all-interface bindings | Direct browser access and reviewer API tests without normal LAN exposure | Both application services accessible locally; database inspected inside Compose | [QA26](#qa26), [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) |
+
+<!--
+Full-entry template:
+
+### D4: Title
+- Context: what problem this decision addresses
+- Options: what else was possible, with trade-offs
+- Decision and rationale:
+- User impact:
+- How it was verified:
+- Revisited? (date and what changed)
+-->
+
+---
+
+## 5. Framework and technology choices
+
+| Layer | Choice | Why | Trade-off |
+|---|---|---|---|
+| Backend API | ASP.NET Core 10 (.NET 10 LTS, C# 14) | I already know C#, so I can explain and change the code confidently. ASP.NET Core has built-in authentication, authorization policies and EF Core migrations. | Not the company's Django stack; the brief makes its use optional. |
+| Frontend | Next.js 16.x, React 19.x, Node.js 24 LTS (App Router; [D12](#d12)) | Matches the frontend stack named in the brief, and I can already build in it. | Next.js provides UI and routing only; browser-side requests call the separate API directly with credentialed CORS ([D46](#d46)). |
+| UI styling | Tailwind CSS 4.x and compatible stable shadcn/ui components ([D13](#d13)) | Reusable, customisable components. | Accessibility still requires verification. |
+| Frontend state | React state and Context ([D14](#d14)) | Sufficient for the planned scope without an additional state library. | Explicitly manage API loading, errors and data refresh after mutations. |
+| Database | PostgreSQL 18.x (required) | Durable relational storage and transaction support. | Requires a persistent volume and migrations. |
+| Authentication | API-issued JWT in an ASP.NET Core-managed HttpOnly cookie | Stateless token validation; no JavaScript token storage | One-hour expiry, no refresh; logout clears the cookie but copied tokens remain valid until expiry. SameSite=Lax, host-only, Path=/api, Secure over HTTPS; explicit local HTTP exception only. Exact-origin and custom-header CSRF checks in the API. See [D15](#d15)–[D17](#d17), [D46](#d46)–[D48](#d48). |
+| Containers | Modern Docker Compose (v2 or v5; required) | Reproducible local orchestration. | Exact tested versions must be recorded. |
+| ORM / migrations | EF Core 10 and Npgsql EF Core provider 10 | Compatible with the selected backend runtime and PostgreSQL. | Verify provider compatibility before pinning. |
+| Frontend language | Strict TypeScript ([D25](#d25)) | Explicit types for API contracts and UI state. | Requires type definitions and compile-time checks. |
+| Backend structure | Simple layered architecture ([D26](#d26)) | Controllers handle HTTP; services own business rules and transactions; EF Core handles persistence. | Avoid extra projects or a generic repository unless justified. |
+| Error handling and logging | ASP.NET Core ProblemDetails and ILogger ([D29](#d29)) | Centralised exception handling, structured console logs and correlation identifiers. | No external logging infrastructure. |
+| Automated API tests | xUnit, WebApplicationFactory and PostgreSQL Testcontainers ([D33](#d33)) | Tests the actual API and PostgreSQL-specific integrity rules. | Requires Docker and isolated test fixtures; exact package versions to be verified. |
+
+Pin compatible dependency versions and Docker image tags during initialisation; commit the applicable lockfiles. Do not use floating `latest` image tags. Verify the actual versions and builds in [QA41](#qa41) and the architectural boundaries in [QA42](#qa42).
+
+---
+
+## 6. The journey
+
+**Planned experience — not yet implemented or verified.** Update this section to reflect the actual delivered product before submission. See the [journey map](#31-journey-map), [requirements](#39-requirements) and [QA record](#9-qa-record).
+
+### Employee
+
+After signing in, the employee lands on their dashboard. They can open a new request form, select a leave type and dates, and submit a valid request. The interface confirms success and shows the saved pending request. If balances or half days are delivered, the relevant controls and calculated amounts appear in the form and dashboard. The employee can view their own requests, cancel a pending request after confirmation, and edit pending requests if editing is delivered. On returning and signing in again, the employee can see the persisted outcome and any rejection reason.
+
+### Manager
+
+After signing in, the manager lands on the shared pending review queue. They open request details, review the current version and confirm approval or rejection; rejection requires a non-blank reason. The queue refreshes after a successful decision. If a request has changed, the manager must reload and review the new details before confirming again. General approved/rejected history is a Should-have feature; employee-specific history is a [future idea](#future-ideas), not part of this workflow.
+
+### Screens
+
+| Screen | Who | Purpose | Planned states / feedback |
+|---|---|---|---|
+| Login | Guest (unauthenticated user) | Authenticate and redirect by role | Submitting, invalid credentials, session-expiry explanation |
+| Employee dashboard / my requests | Employee | View own requests and optional yearly balances; start a request | Loading, empty, persistent error, status text, updated list after mutation |
+| New request / edit form | Employee | Submit a valid request or edit a pending one if delivered | Inline validation, day count, submitting, success toast, persistent API errors |
+| Request details | Employee | See dates, duration, outcome and applicable reason; cancel if pending | Loading, error, confirmation before cancellation, updated state |
+| Manager dashboard / review queue | Manager | View shared pending requests | Loading, empty, error, refresh after decision |
+| Decision details | Manager | Review request, approve or reject | Required rejection reason, confirmation, submitting, conflict/review again, success or persistent error |
+| Decision history (Should) | Manager | Review approved and rejected requests | Loading, empty, error; saved decision metadata |
+
+Shared feedback: disable mutation controls while submitting; use field-associated validation, success toasts and persistent actionable failures. Only retry when safe. On session expiry, return to login with an explanation. Terminal changes (approval, rejection, cancellation) require confirmation; dismissing the dialog does not mutate data. Verify via [QA46](#qa46) and [QA47](#qa47).
+
+---
+
+## 7. Rules and assumptions
+
+The [planned rules](#34-proposed-rules) and [requirements](#39-requirements) are not evidence of implementation. Populate this table only after inspecting the implementation; link the actual QA scenario and record its observed result in the [QA record](#9-qa-record).
+
+<!-- The rules and assumptions you actually shipped. Link each to the QA scenario that tests it. -->
+
+| ID | Rule or assumption | Enforced where | Tested by (QA ID) |
+|---|---|---|---|
+| R1 | | | |
+| R2 | | | |
+| R3 | | | |
+
+---
+
+## 8. Task tracking and evidence
+
+**Tracker:** TODO (GitHub Project link)
+
+The candidate reports that the GitHub Project and issues have been created. The actual links, individual issue contents, initial snapshot and commit evidence have not been independently verified and remain to be supplied.
+
+Each task is a GitHub issue with an outcome, a completion check and dependencies. The board moves issues through Planned, In progress and Done. Extra ideas are issues labelled `idea`, plus `implemented` or `not-implemented`. Reference the applicable requirement and QA IDs in each issue; apply the [Definition of Done](#definition-of-done) before closing it. Record actual issue links, board snapshots and PR evidence as work proceeds.
+
+### Future ideas
+
+The following ideas are outside the committed assessment scope. Create separate GitHub issues, add them to the project backlog, label them `idea` and `not-implemented`, and link the issues here when created. The candidate reports the project and issues are created; individual future-idea issue links still need to be supplied and verified.
+
+| ID | Idea / outcome | Dependencies | Status / issue |
+|---|---|---|---|
+| IDEA-01 | Notify employees by email when a decision is made. | [FR-04](#fr-04), [FR-05](#fr-05) | Not implemented; issue link pending |
+| IDEA-02 | Allow a manager to select an employee and view that employee's leave request history. Search and filters by status, type or year are optional proposals, not confirmed requirements. | [FR-01](#fr-01), [FR-04](#fr-04), [FR-10](#fr-10), [NFR-04](#nfr-04) | Not implemented; issue link pending |
+
+For IDEA-02, a future completion check is that an authorised manager sees only the selected employee's correct history and unauthorised callers cannot access it. Keep the feature deferred unless explicitly brought into scope.
+
+### Dated evidence
+
+| Date | What it shows | Link |
+|---|---|---|
+| TODO | Initial plan, before coding | TODO |
+| TODO | Mid-delivery progress | TODO |
+| TODO | Final state | TODO |
+
+### Pull request
+
+| PR | What changed | Validation evidence |
+|---|---|---|
+| TODO | | |
+
+Commits are made incrementally. History: TODO (link to the commit list).
+
+---
+
+## 9. QA record
+
+All scenarios below are planned and remain unexecuted. Use the [requirements](#39-requirements) for acceptance criteria and the [verification plan](#37-verification-plan) for the test approach. Execute applicable checks incrementally, then repeat the core workflow and affected scenarios in a final regression pass. Record the tested commit, environment, date, observed results and evidence.
+
+**Result definitions:** Pass = observed behaviour matches the expected result; Fail = observed behaviour differs; Not tested = not executed. If a feature is deferred, retain Not tested for its unexecuted scenarios, state why in Actual result and link the scope decision in [3.8](#38-changes-to-the-plan). For a mixed mandatory/optional scenario, record individual sub-check results and explicitly identify unexecuted optional checks; never imply that a deferred check passed. Manual QA is mandatory even if the automated suite passes.
+
+<!-- Starter scenarios: edit them to match your own rules and add scenarios from your decisions and risks. Result is pass, fail or not tested. Link evidence (screenshots, API responses) from docs/evidence/. -->
+
+| ID | Scenario / preconditions | Steps / test data | Expected result | Actual result | Result | Evidence |
+|---|---|---|---|---|---|---|
+| <a id="qa1"></a>QA1 | Employee submits a valid request | Sign in as Employee 1 and submit a valid future request. | Pending request saved and shown in the employee's list | | Not tested | |
+| <a id="qa2"></a>QA2 | Manager approves a pending request | Sign in as manager; approve the request; sign out and sign in as its owner. | Status Approved saved; employee sees it after signing in again | | Not tested | |
+| <a id="qa3"></a>QA3 | Manager rejects a pending request | Reject a second pending request with a reason; sign in as its owner. | Status Rejected with the reason saved and visible to the employee | | Not tested | |
+| <a id="qa4"></a>QA4 | Employee tries to approve or reject (direct API call) | Call the decision endpoint with an employee session cookie and valid CSRF Origin/header. | Forbidden; request status unchanged | | Not tested | |
+| <a id="qa5"></a>QA5 | Employee reads another employee's request (direct API call) | Use Employee 2 session cookie to retrieve Employee 1 request. | Forbidden or not found; no data returned | | Not tested | |
+| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | | Not tested | |
+| <a id="qa7"></a>QA7 | Invalid input (end before start, missing fields) | Submit missing fields and an end date before the start date. | Rejected with a clear message in the UI and an error from the API | | Not tested | |
+| <a id="qa8"></a>QA8 | Decide a request that is already decided | Attempt a second decision on an approved or rejected request. | Blocked; status unchanged | | Not tested | |
+| <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | | Not tested | |
+| <a id="qa10"></a>QA10 | Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies. | Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | | Not tested | |
+| <a id="qa11"></a>QA11 | Manager submits leave | Call the employee submission endpoint with a manager session cookie and valid CSRF Origin/header. | Access is denied; no request is stored. | | Not tested | |
+| <a id="qa12"></a>QA12 | Manager queue and history | Create requests as both employees; review as manager; decide one. | Both pending requests are visible; the decided request leaves the queue and, if history is delivered, appears there. | | Not tested | |
+| <a id="qa13"></a>QA13 | Rejection reason | Attempt rejection with missing, empty and whitespace-only reasons. | API rejects each attempt; request remains Pending. | | Not tested | |
+| <a id="qa14"></a>QA14 | Decision metadata | Approve and reject separate requests; inspect persisted data. | Correct manager identity and timestamp are stored for each decision. | | Not tested | |
+| <a id="qa15"></a>QA15 | Cancellation and ownership | Cancel own pending request; attempt cancellation by another employee and after a decision. | Only the owner of a pending request succeeds; terminal state remains unchanged. | | Not tested | |
+| <a id="qa16"></a>QA16 | Past dates | Submit a request starting before the current application date. | Request is rejected without persistence. | | Not tested | |
+| <a id="qa17"></a>QA17 | Overlaps | Submit overlapping pending and approved requests, including Friday–Sunday followed by Sunday–Monday (use working Friday and Monday); repeat against rejected/cancelled requests. See QA25 for half-day exceptions. | Active inclusive calendar-range overlaps are blocked even when only Sunday intersects; terminal rejected/cancelled requests do not block valid submissions. | | Not tested | |
+| <a id="qa18"></a>QA18 | Weekend calculation | Submit a Friday–Monday range without weekday holidays. | Two working days are calculated consistently by API and UI. | | Not tested | |
+| <a id="qa19"></a>QA19 | Balance lifecycle | Inspect both seeded balances; submit, approve, reject and cancel separate requests; exceed available balance. | Correct type is reserved; approval does not deduct again; rejection/cancellation restores once; excess is rejected. | | Not tested | |
+| <a id="qa20"></a>QA20 | Concurrent balance changes | Submit competing requests whose total exceeds the remaining balance; repeat restoration attempt. | No overspending or duplicate restoration; persisted balance is consistent. | | Not tested | |
+| <a id="qa21"></a>QA21 | Public holiday | Use a range containing a seeded weekday holiday in each of 2026 and 2027; compare the seeded dates with the verified official source. | Holiday is excluded from the working-day total. | | Not tested | |
+| <a id="qa22"></a>QA22 | Unsupported holiday year | Submit requests in 2025 and 2028 (use a controlled clock where needed). | API rejects it with clear feedback. | | Not tested | |
+| <a id="qa23"></a>QA23 | Pending edits | Edit own pending request dates/type; attempt edit of another owner or terminal request. | Only valid owner edits succeed; any reservation is adjusted correctly. | | Not tested | |
+| <a id="qa24"></a>QA24 | Invalid or stale edit | Submit an invalid edit; if editing is delivered, race an edit against a decision using stale request details. | Invalid changes are atomic; a stale decision returns HTTP 409, leaves the request unchanged and prompts a fresh review. | | Not tested | |
+| <a id="qa25"></a>QA25 | Half days | Submit AM and PM on one working date; duplicate AM; overlap a full day; try a multi-date or non-working-day half day. | Valid halves count as 0.5; invalid combinations are blocked. | | Not tested | |
+| <a id="qa26"></a>QA26 | Clean checkout | Clone into a new directory and follow setup instructions exactly; inspect Compose port bindings and database exposure. | All services start; migrations, seed accounts and documented URLs work; only frontend/API loopback ports are published and PostgreSQL has no host port. | | Not tested | |
+| <a id="qa27"></a>QA27 | Repeatable seed | Restart or rerun the documented non-destructive seed process. | No duplicate accounts or overwritten existing requests/balances. | | Not tested | |
+| <a id="qa28"></a>QA28 | Credential and configuration review | Inspect password persistence, example configuration and tracked files. | Passwords are hashed; no real credentials or secrets are tracked. | | Not tested | |
+| <a id="qa29"></a>QA29 | Concurrent decisions | Send competing approval and rejection calls for one pending request. | Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | | Not tested | |
+| <a id="qa30"></a>QA30 | Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure. | Controls remain accessible and feedback explains the state and next action. | | Not tested | |
+| <a id="qa31"></a>QA31 | Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR. | Required history and validation evidence are accessible. | | Not tested | |
+| <a id="qa32"></a>QA32 | Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence. | Required sections are complete; claims match observations and links resolve. | | Not tested | |
+| <a id="qa33"></a>QA33 | Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations. | Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | | Not tested | |
+| <a id="qa34"></a>QA34 | Session lifecycle and cookie policy | Sign in from the trusted frontend using direct credentialed requests; inspect API Set-Cookie flags, reload, sign out and retry protected routes. Test controlled expired/invalid JWT cookies, direct API login with a cookie jar and no-store on authenticated responses. | API owns cookie issuance/deletion; host-only, HttpOnly, SameSite=Lax, Path=/api, expiry at most one hour; Secure over HTTPS, local HTTP exception only. Reload retains valid session; logout/expiry require sign-in. No JWT in browser JavaScript, storage, JSON bodies, URLs or logs. | | Not tested | |
+| <a id="qa35"></a>QA35 | Credentialed CORS and CSRF | Exercise trusted-origin OPTIONS preflight and legitimate login, mutation and logout using the required header. Try untrusted, missing, null and mismatched Origin, and missing/wrong header on unsafe requests (including login/logout); use direct API calls to verify server rejection independent of browser CORS. Inspect data before/after; verify GET/HEAD do not mutate business data. | Exact configured frontend origin is allowed with credentials; no wildcard credentialed access; preflight works without auth. Invalid unsafe requests return 403 without state change; trusted requests with valid credentials and required header succeed. | | Not tested | |
+| <a id="qa36"></a>QA36 | Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range. | API rejects each request; no request or balance change is persisted. | | Not tested | |
+| <a id="qa37"></a>QA37 | Cross-year request | Submit a range from December 2026 to January 2027 using a controlled date before the start; repeat for an edit if delivered. | Clear rejection; no request or balance change is persisted. | | Not tested | |
+| <a id="qa38"></a>QA38 | Yearly balance isolation | With balances delivered, inspect both years and types; submit, approve, reject and cancel requests in each year; rerun seeding. If editing is delivered, move a pending request to another supported year and test insufficient destination balance. | Only the relevant allocation changes; no carry-over or duplicate seed; a valid edit transfers the reservation atomically and an invalid edit leaves both allocations unchanged. | | Not tested | |
+| <a id="qa39"></a>QA39 | Concurrent overlapping requests | Submit simultaneous overlapping requests for the same employee using different leave types; inspect database state. | At most one succeeds; no active overlap or partial balance update is persisted. | | Not tested | |
+| <a id="qa40"></a>QA40 | Mauritius date boundary and timestamp display | Freeze the clock at 20:30 UTC (00:30 next day in Mauritius); submit requests for the previous and current Mauritius dates using working-day fixtures; inspect stored dates and decision timestamps. | Previous local date is rejected; valid current local date is accepted; leave dates remain unchanged, timestamps persist in UTC and display in Mauritius time. | | Not tested | |
+| <a id="qa41"></a>QA41 | Version pinning and strict TypeScript | Inspect manifests, lockfiles, Docker image tags and TypeScript configuration; record runtime versions; run frontend type check and frontend/backend builds. | Compatible confirmed major versions are used; exact versions are recorded and pinned; no floating latest tags; strict type checking and builds succeed. | | Not tested | |
+| <a id="qa42"></a>QA42 | Layered backend review | Trace a request from controller through service to EF Core; inspect authorization, validation, transactions and DTO mapping. | HTTP concerns remain in the three role-separated controllers; the shared request service coordinates transactions, the calculator is pure, the optional balance helper uses the same scoped DbContext and transaction, and services use EF Core directly. No Next.js API forwarding, BFF, reverse proxy, authentication or core business rules; browser calls ASP.NET Core directly. | | Not tested | |
+| <a id="qa43"></a>QA43 | Lightweight performance (Should) | Warm up local Compose; seed 1,000 synthetic requests; exercise representative API reads and writes with 10 concurrent authenticated users; time representative page loads. Record machine, workload, tool, sample count and timings. | API p95 at or below 500 ms; typical page loading within 2 seconds; no unexpected server errors. | | Not tested | |
+| <a id="qa44"></a>QA44 | Selected accessibility and responsive criteria | Inspect desktop/tablet layouts, keyboard traversal, visible focus, associated labels, contrast, text status indicators, error association and dialog focus. | Selected criteria in NFR-06 are met; no claim of full WCAG compliance. | | Not tested | |
+| <a id="qa45"></a>QA45 | Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events. | Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | | Not tested | |
+| <a id="qa46"></a>QA46 | Role-specific navigation and focused views | Sign in as both roles; inspect default dashboard and links; visit the other role's protected route; check optional screens only when delivered. | Each role lands on its permitted dashboard with shared layout and relevant actions; forbidden routes cannot reveal protected data; optional screens match delivered scope. | | Not tested | |
+| <a id="qa47"></a>QA47 | Action feedback and confirmation | Exercise valid and invalid submission, edit if delivered, approve, reject and cancel; dismiss then confirm each terminal dialog; simulate slow response, API failure, stale version and session expiry. | Field errors and persistent failures are actionable; success toast and refreshed data match persistence; pending mutation controls prevent duplicate clicks; dismissing confirmations causes no mutation; conflict prompts review again; expiry explains reauthentication. | | Not tested | |
+
+---
+
+## 10. Defects, fixes and retests
+
+| ID | Found in (QA ID) | Description | Fix (commit / PR) | Retest result | Status |
+|---|---|---|---|---|---|
+| B1 | | | | | |
+| B2 | | | | | |
+
+---
+
+## 11. Status and limitations
+
+Each area is labelled working, verified, incomplete or untested. The written plan is complete. Infrastructure verification is recorded in the [setup guide](#infrastructure-verification); full application QA is pending.
+
+| Area | Status | Notes |
+|---|---|---|
+| Authentication | Untested | Implementation and verification evidence pending. |
+| Request and decision workflow | Untested | Implementation and verification evidence pending. |
+| Access rules | Untested | Implementation and verification evidence pending. |
+| Frontend screens | Untested | Implementation and verification evidence pending. |
+| Docker Compose startup | Verified locally | All three services started; direct connectivity and a PostgreSQL persistence marker passed. Full clean-checkout verification is pending. |
+| Migrations and sample data | Untested | Implementation and verification evidence pending. |
+
+### Known limitations
+
+- The security design is confirmed; authentication and CSRF middleware, synthetic accounts, verified holiday dates and the statutory source remain pending. See [scope boundaries](#scope-boundaries-and-open-decisions).
+- The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
+- General manager decision history is Should-have; employee-specific history and email notifications are deferred ideas. See [future ideas](#future-ideas).
+- Record actual implementation gaps, test failures and user impact here during delivery.
+
+### Submission readiness
+
+Apply the following checklist before submission ([D35](#d35)). Unchecked items are not claims of completed work. If a mandatory item cannot be completed, disclose it in this section rather than recording a false pass.
+
+- [ ] Employee submission and the saved outcome after a later sign-in work end to end.
+- [ ] Manager approval and rejection both work, with the required decision metadata and rejection reason.
+- [ ] Authentication, role and ownership restrictions are verified directly against the API.
+- [ ] Data survives normal container restarts; Docker setup is verified from a clean clone.
+- [ ] Mandatory manual QA and final regression have been executed and documented across UI, API and database.
+- [ ] Defects, fixes, retests, deferred features and remaining limitations are documented.
+- [ ] All four design diagrams reflect the delivered implementation; review the actual schema and API.
+- [ ] Task tracker history, initial and progress evidence and incremental commits are accessible.
+- [ ] At least one meaningful pull request has validation evidence, is self-reviewed and merged.
+- [ ] Actual effort and AI contributions/checks are recorded separately from estimates.
+- [ ] README links, setup instructions and evidence are checked; placeholders and guidance comments are resolved or explicitly disclosed.
+- [ ] No real credentials, secrets or personal data are committed; the public GitHub repository is ready for submission through the provided channel.
+
+---
+
+## 12. Effort and AI record
+
+### Planning budget
+
+The flexible 24-hour budget ([D36](#d36)) is a planning estimate, not a record of time worked or an assessment-imposed hours limit. The submission window is seven calendar days from receipt. Reallocate effort as needed; prioritise Must-have scope and mandatory QA over optional features.
+
+| Phase | Planned hours |
+|---|---:|
+| Planning and requirements | 3 |
+| Design diagrams | 2 |
+| Repository, Docker and database setup | 2 |
+| Backend implementation | 6 |
+| Frontend implementation | 5 |
+| QA, fixes and retests | 4 |
+| Documentation and submission | 2 |
+| **Total** | **24** |
+
+### Actual effort
+
+Record approximate actual hours from the clock-in/clock-out log, including learning time. Do not copy the budget into the actual-effort table.
+
+| Phase | Approx. hours |
+|---|---|
+| Planning and journey map | TODO |
+| Design diagrams | TODO |
+| Repo, Docker and database setup | TODO |
+| Backend (auth, rules, endpoints) | TODO |
+| Frontend | TODO |
+| QA and fixes | TODO |
+| README and handover | TODO |
+| **Total** | TODO |
+
+### AI tools used
+
+| Tool | What it contributed | How I checked it |
+|---|---|---|
+| ChatGPT | Requirements consolidation, planning alternatives, decision log and documentation updates. | Candidate confirmed D12–D36; internal Markdown links and table structure checked during consolidation. Candidate review of the final files and all application verification remain pending. |
+
+---
+
+## 13. System design
+
+**System design complete — all four design deliverables reviewed and confirmed; not implementation evidence.** The four design deliverables, in order, are the use case, ER, class and data flow diagrams. The standalone state diagram was removed at the candidate's request [#4](https://github.com/aspyring/leave/issues/4#event-39762720395); the [business rules](#34-proposed-rules), lifecycle constraints and their QA checks remain unchanged. The candidate has confirmed the ER, class and data flow design choices in [D37](#d37)–[D49](#d49).
+
+### 13.1 Use case diagram
+
+The diagram describes externally visible user goals and the system boundary, not the order of screens or internal processing. Three actors appear outside the boundary: Guest (unauthenticated user), authenticated Employee and authenticated Manager. Guest represents an authentication state, not a stored user role. Solid lines denote associations, not workflow transitions. Unmarked use cases are Must-have; dashed outlines and explicit priority labels identify optional capabilities. The model uses Mermaid as a GitHub-friendly approximation of a UML use case diagram.
+
+```mermaid
+flowchart LR
+    G[Guest - unauthenticated]
+    E[Employee]
+    M[Manager]
+    subgraph LMS[Leave Management System]
+        direction TB
+        subgraph AUTH[Authentication]
+            direction TB
+            UC01([UC-01 Sign in])
+            UC02([UC-02 Sign out])
+        end
+        subgraph EMP[Employee capabilities]
+            direction TB
+            UC03([UC-03 Submit leave request])
+            UC04([UC-04 View own requests and outcomes])
+            UC05([UC-05 Cancel own pending request])
+            UC06([UC-06 View own yearly balances - Should])
+            UC07([UC-07 Edit own pending request - Could])
+        end
+        subgraph MGR[Manager capabilities]
+            direction TB
+            UC08([UC-08 Review shared pending queue])
+            UC09([UC-09 Approve pending request])
+            UC10([UC-10 Reject pending request])
+            UC11([UC-11 View general decision history - Should])
+        end
+    end
+    G --- UC01
+    E --- UC02 & UC03 & UC04 & UC05 & UC06 & UC07
+    M --- UC02 & UC08 & UC09 & UC10 & UC11
+    classDef optional stroke-dasharray: 5 4;
+    class UC06,UC07,UC11 optional;
+```
+
+#### Use case traceability
+
+| ID | Actor | Goal and successful outcome | Priority | Requirements | Representative QA |
+|---|---|---|---|---|---|
+| UC-01 | Guest (unauthenticated user) | Sign in with valid credentials and access the appropriate role-specific dashboard. | Must | [FR-01](#fr-01), [NFR-04](#nfr-04) | [QA6](#qa6), [QA10](#qa10), [QA34](#qa34) |
+| UC-02 | Employee and Manager | Sign out, clear the browser session and return to sign-in. | Must | [NFR-04](#nfr-04), [D16](#d16) | [QA34](#qa34) |
+| UC-03 | Employee | Submit a valid leave request; the API saves it as Pending and returns the calculated duration. | Must | [FR-02](#fr-02), [FR-07](#fr-07) | [QA1](#qa1), [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37) |
+| UC-04 | Employee | View only their own requests, saved outcomes and rejection reasons, including after a later sign-in. | Must | [FR-03](#fr-03), [FR-05](#fr-05) | [QA2](#qa2), [QA3](#qa3), [QA5](#qa5), [QA14](#qa14) |
+| UC-05 | Employee | Confirm cancellation of their own pending request; retain the cancelled record and restore reserved days if balances are delivered. | Must | [FR-06](#fr-06), [FR-08](#fr-08) (conditional) | [QA15](#qa15), [QA19](#qa19) (conditional) |
+| UC-06 | Employee | View their remaining annual and sick leave balances for the selected supported calendar year. | Should | [FR-08](#fr-08) | [QA19](#qa19), [QA38](#qa38) |
+| UC-07 | Employee | Edit their own pending request; revalidate and persist changes, adjusting any existing reservation. | Could | [FR-11](#fr-11), [FR-07](#fr-07) | [QA23](#qa23), [QA24](#qa24) |
+| UC-08 | Manager | View pending requests from any employee and inspect a request's details before deciding. | Must | [FR-04](#fr-04), [NFR-04](#nfr-04) | [QA4](#qa4), [QA12](#qa12) |
+| UC-09 | Manager | Confirm approval of a reviewed pending request; persist the Approved outcome, deciding manager and timestamp. | Must | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05) | [QA2](#qa2), [QA8](#qa8), [QA14](#qa14), [QA29](#qa29) |
+| UC-10 | Manager | Enter a non-blank rejection reason and confirm rejection; persist the Rejected outcome, reason, deciding manager and timestamp. | Must | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05) | [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
+| UC-11 | Manager | View the shared history of approved and rejected requests. | Should | [FR-10](#fr-10) | [QA12](#qa12) |
+
+#### Preconditions and cross-cutting behaviour
+
+- UC-01 (sign in) is accessible without an authenticated session. Guests can open the login page and submit credentials; valid credentials establish a session and determine the dashboard from the stored Employee or Manager role. Invalid credentials leave the user unauthenticated. No Guest role is stored in the database. UC-02 (sign out) is available to authenticated employees and managers; signing out or session expiry returns the browser to the unauthenticated state. See [FR-01](#fr-01), [QA6](#qa6), [QA10](#qa10) and [QA34](#qa34).
+- All protected use cases require a valid authenticated session; the API enforces role and ownership independently of the UI ([NFR-04](#nfr-04)). Guests cannot access protected pages or API resources. A valid session is a precondition, not an action repeated inside every use case. Managers cannot submit leave or edit/cancel an employee's request; employees cannot review the manager queue, decide requests or view another employee's records.
+- Submission and editing apply the date, overlap and working-day rules in [FR-07](#fr-07). If delivered, [FR-09](#fr-09) (public holiday exclusion; Should) is part of the automatic day calculation, and [FR-12](#fr-12) (half days; Could) is a request-form option, not an independent user goal. Editing remains conditional on FR-11. Balance validation, reservation and restoration are internal behaviour of the relevant use cases when FR-08 is delivered.
+- Approval and rejection are distinct user goals. Rejection reason and decision metadata are mandatory parts of the corresponding successful decision, not standalone use cases. Decisions, cancellation and edits are permitted only while Pending; request versions, transactions and employee-level locks protect state and integrity ([NFR-05](#nfr-05)). A stale decision requires a fresh review. Terminal outcomes remain final.
+- The UI provides confirmation dialogs for terminal actions, inline validation, loading/empty states and persistent errors as specified in [NFR-06](#nfr-06). A failed action does not imply a saved change.
+- Email notifications (IDEA-01) and employee-specific manager leave history (IDEA-02) remain [future ideas](#future-ideas) and are deliberately excluded from the diagram. No administrator, payroll system or external holiday API is assumed.
+
+Keep this model consistent with the [requirements](#39-requirements), [journey](#6-the-journey) and [QA record](#9-qa-record). The use case model was reviewed before ER design; all application QA remains unexecuted. Update the model if optional scope is deferred or the shipped implementation differs.
+
+### 13.2 Entity relationship diagram
+
+**Relational model — candidate-approved design choices.** This is a target schema, not an existing EF Core migration. The model covers the agreed scope, including the optional balance and holiday features, without requiring those features for the core workflow. See the [use cases](#131-use-case-diagram), [business rules](#34-proposed-rules) and [requirements](#39-requirements).
+
+```mermaid
+erDiagram
+    USERS ||..o{ LEAVE_REQUESTS : submits
+    USERS |o..o{ LEAVE_REQUESTS : decides
+    LEAVE_TYPES ||..o{ LEAVE_REQUESTS : classifies
+    USERS ||--o{ LEAVE_BALANCES : owns
+    LEAVE_TYPES ||--o{ LEAVE_BALANCES : classifies
+    USERS {
+        bigint id PK
+        varchar email UK
+        varchar display_name
+        text password_hash
+        varchar role
+    }
+    LEAVE_TYPES {
+        varchar code PK
+        varchar display_name
+    }
+    LEAVE_REQUESTS {
+        bigint id PK
+        bigint employee_id FK
+        varchar leave_type_code FK
+        date start_date
+        date end_date
+        varchar day_part
+        decimal days_taken
+        varchar status
+        bigint decided_by_id FK "nullable"
+        timestamptz decided_at "nullable"
+        text rejection_reason "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+        int version
+    }
+    LEAVE_BALANCES {
+        bigint employee_id PK, FK
+        varchar leave_type_code PK, FK
+        int calendar_year PK
+        decimal allocated_days
+        decimal remaining_days
+    }
+    PUBLIC_HOLIDAYS {
+        date holiday_date PK
+        varchar name
+    }
+```
+
+The diagram shows physical foreign keys only. The holiday calendar is consulted by date range, so it has no foreign key to a request. A request's corresponding balance is found by employee, leave type and the year of its start date; there is deliberately no direct balance foreign key in this draft, because FR-08 is optional. When balances are delivered, the service must require an existing matching allocation before accepting a request and protect it within the same transaction. Solid identifying relationships form part of the balance's composite primary key; dashed relationships are non-identifying. The two relationships between users and requests have distinct meanings.
+
+#### Entity responsibilities and keys
+
+| Entity | Responsibility and proposed keys | Scope | Requirements |
+|---|---|---|---|
+| `users` | One account per person; generated bigint primary key; canonical email uniquely identifies sign-in; display name, password hash and one role (`Employee` or `Manager`). Guest is not persisted. | Must | [FR-01](#fr-01), [NFR-04](#nfr-04) |
+| `leave_types` | Seeded reference data: stable codes `Annual` and `Sick`, with readable names. No administrative leave-type management. | Must | [FR-02](#fr-02), [FR-08](#fr-08) (conditional balance) |
+| `leave_requests` | One row per request, including owner, type, date range, calculated duration, status, final decision metadata, timestamps and version. Retain terminal rows. | Must; half-day behaviour is Could | [FR-02](#fr-02), [FR-03](#fr-03), [FR-04](#fr-04), [FR-05](#fr-05), [FR-06](#fr-06), [FR-07](#fr-07), [FR-10](#fr-10), [FR-11](#fr-11), [FR-12](#fr-12), [NFR-05](#nfr-05) |
+| `leave_balances` | Composite primary key `(employee_id, leave_type_code, calendar_year)`; initial allocation and available balance stored as exact decimals. | Should (FR-08) | [FR-08](#fr-08), [D20](#d20) |
+| `public_holidays` | One row per official holiday date, with its name; dates for 2026 and 2027, subject to source verification. | Should (FR-09) | [FR-09](#fr-09), [D18](#d18) |
+
+All fields shown are required except the three decision-related fields explicitly marked nullable. `decimal` denotes PostgreSQL `numeric(5,1)` / C# `decimal`, not floating-point arithmetic. `date` maps to C# `DateOnly`; `timestamptz` stores UTC instants. Generated bigint IDs, email sign-in, the separate leave-type lookup, final decision fields on the request, and stored allocation/remaining values are confirmed design choices (see [D37](#d37)–[D40](#d40)). The composite balance key is the proposed mapping consistent with the approved yearly balance model; exact EF Core mapping remains to be verified. Normalise email consistently before storage and lookup (for the proposed synthetic accounts, trim and use invariant lowercase); never expose password hashes through API DTOs. No plaintext credentials, JWTs or Guest records are stored.
+
+#### Relationships and cardinalities
+
+| Relationship | Cardinality and meaning |
+|---|---|
+| User submits request | Each request has exactly one employee owner; an employee can have zero or many requests. |
+| User decides request | Each request has zero or one deciding manager; a manager can decide zero or many requests. Pending and Cancelled rows have no deciding manager. |
+| Leave type classifies request | Each request has exactly one type; a type can classify zero or many requests. |
+| User owns balance | Each balance has exactly one employee owner; an employee can have zero or many balance rows across types and years. |
+| Leave type classifies balance | Each balance has exactly one type; a type can classify zero or many balance rows. |
+
+The two user-role restrictions require backend enforcement because a normal foreign key to `users.id` alone cannot distinguish an employee from a manager. There is no manager-to-employee assignment: managers share the queue. Restrict deletion of referenced users and types; no user, type or request deletion workflow is in scope.
+
+#### Integrity constraints and indexes
+
+| Area | Proposed enforcement | Representative QA |
+|---|---|---|
+| Accounts and references | Primary keys, unique canonical email, required fields, role check; foreign keys from requests and balances to users/types, with restrictive deletion; API enforces roles and ownership. | [QA4](#qa4), [QA5](#qa5), [QA10](#qa10), [QA11](#qa11), [QA27](#qa27), [QA28](#qa28) |
+| Request dates and duration | Database checks: end date is not before start date, dates share a year, duration is positive and in 0.5-day increments; `day_part` in `FullDay`, `Morning`, `Afternoon`. A half day has identical dates and duration 0.5; full-day duration is a whole number. API computes working days, rejects past start and zero working days, and validates holiday coverage if enabled. Without half days, only FullDay is accepted. | [QA7](#qa7), [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA22](#qa22), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| Decision consistency | Status check permits `Pending`, `Approved`, `Rejected`, `Cancelled`. Approved/Rejected require both decision fields; Pending/Cancelled require both to be null. Only Rejected has a non-blank rejection reason; other statuses have null reason. API enforces allowed transitions, manager role and immutable terminal outcomes. | [QA2](#qa2), [QA3](#qa3), [QA8](#qa8), [QA13](#qa13), [QA14](#qa14), [QA15](#qa15), [QA29](#qa29) |
+| Balance integrity (conditional) | Composite primary key prevents duplicate employee/type/year allocations. Check allocated and remaining values are non-negative half-day increments and remaining does not exceed allocated. Supported years are 2026/2027; seed only employees. API coordinates reservation and restoration. | [QA19](#qa19), [QA20](#qa20), [QA27](#qa27), [QA38](#qa38) |
+| Concurrency and active overlaps | Version starts at 1 and remains positive; increment after successful mutations. Service obtains the employee row lock before querying authoritative state, checking overlaps and modifying records in one transaction. Stale manager versions return 409. | [QA17](#qa17), [QA20](#qa20), [QA24](#qa24), [QA25](#qa25), [QA29](#qa29), [QA39](#qa39) |
+| Read paths | Propose indexes on requests `(employee_id, status, start_date, end_date)` for overlap queries, `(employee_id, created_at)` for own history, `(status, created_at)` for manager queue and `(status, decided_at)` for decided history if delivered. Index deciding-manager FK if useful. Primary/unique keys already index balances, holiday dates, type codes and email. Review query plans before adding further indexes. | [QA12](#qa12), [QA43](#qa43) (conditional performance) |
+
+Enforce the database checks through migrations and test the constraints against actual PostgreSQL; use the existing linked QA scenarios and the planned integration suite, not an in-memory substitute. The API remains responsible for cross-row and time-dependent rules. Static checks cannot alone prove a valid state transition, an overlap-free request, or correct available balance.
+
+#### Balance and decision persistence
+
+- With FR-08 enabled, reserve the calculated duration at creation, leave the reservation unchanged on approval, and restore it exactly once on rejection or cancellation. A pending edit releases the previous reservation and applies the new reservation (including a different type or year) atomically, after validation; a failed edit rolls back everything. The original request is excluded from its own overlap check. No reservation ledger is needed for the agreed scope. The invariant is `remaining_days = allocated_days - sum(days_taken of matching Pending or Approved requests)` when all allocations start unused. Seed missing allocations only; never overwrite existing balances on restart.
+- Confirmed overlap interpretation ([D41](#d41)): compare inclusive calendar ranges for the same employee, across all types, in Pending or Approved status; two single-day half requests on the same date conflict only when their half-day periods match, and a full day conflicts with either half. Under this interpretation even intersecting ranges that share only a non-working day conflict; working-day exclusions affect the duration, not the date-range conflict rule. A working-time-only overlap policy was considered but not selected.
+- Store the final manager, timestamp and rejection reason (if applicable) directly on the request. There is at most one decision; general decision history reads Approved/Rejected rows. Keep Cancelled rows for the employee's own history. `updated_at` records the latest mutation, not a separate cancellation audit trail. No separate decisions, audit events, session, role or team tables are necessary for the current fixed-role, JWT-based scope. Full edit history and per-employee manager history are not being introduced.
+- When optional functionality is deferred, omit its table/behaviour where appropriate and reconcile migrations, documentation and the QA record. Keep core requests independent of optional balances and holidays. Use `FullDay` for all requests if half days are deferred.
+
+**Approval and implementation boundary:** the candidate confirmed generated bigint IDs, email login, a separate leave-type reference table, decision metadata on the request, stored allocated and remaining days, and inclusive calendar-range overlap checks. Exact SQL, EF Core mapping and migration tests follow during implementation. No migrations or PostgreSQL checks have been executed in this documentation round.
+
+### 13.3 Class diagram
+
+**Logical class model — candidate-approved boundaries ([D42](#d42)–[D45](#d45)).** This is a design view of the ASP.NET Core backend, not an inventory of implemented classes. It follows [D26](#d26), the approved [ER model](#132-entity-relationship-diagram), and the [use case traceability](#use-case-traceability). Controller/service boundaries are confirmed; exact class and operation names, signatures and endpoints remain implementation details. No additional tables or functional requirements are introduced.
+
+#### Backend class relationships
+
+```mermaid
+classDiagram
+    direction TB
+    class AuthController {
+        +SignIn()
+        +GetCurrentUser()
+        +SignOut()
+    }
+    class EmployeeLeaveController {
+        +CreateRequest()
+        +ListOwnRequests()
+        +GetOwnRequest()
+        +CancelRequest()
+        +EditRequest()
+        +GetOwnBalances()
+    }
+    class ManagerLeaveController {
+        +ListPending()
+        +GetRequest()
+        +Approve()
+        +Reject()
+        +ListDecided()
+    }
+    class AuthService {
+        +Authenticate()
+        +GetCurrentUser()
+    }
+    class JwtTokenService {
+        +IssueToken()
+    }
+    class PasswordHasher~User~ {
+        +VerifyHashedPassword()
+    }
+    class LeaveRequestService {
+        +CreateAsync()
+        +ListOwnAsync()
+        +GetOwnAsync()
+        +CancelAsync()
+        +EditAsync()
+        +ListPendingAsync()
+        +GetForManagerAsync()
+        +DecideAsync()
+        +ListDecidedAsync()
+    }
+    class LeaveCalculator {
+        +CalculateDays()
+        +Overlaps()
+    }
+    class LeaveBalanceService {
+        +GetOwnBalancesAsync()
+        +Reserve()
+        +Restore()
+        +AdjustReservation()
+    }
+    class TimeProvider {
+        +GetUtcNow()
+    }
+    class AppDbContext {
+        +Users
+        +LeaveTypes
+        +LeaveRequests
+        +LeaveBalances
+        +PublicHolidays
+    }
+    AuthController ..> AuthService
+    AuthService ..> JwtTokenService
+    AuthService ..> PasswordHasher
+    AuthService ..> AppDbContext
+    JwtTokenService ..> TimeProvider
+    EmployeeLeaveController ..> LeaveRequestService
+    EmployeeLeaveController ..> LeaveBalanceService
+    ManagerLeaveController ..> LeaveRequestService
+    LeaveRequestService ..> LeaveCalculator
+    LeaveRequestService ..> LeaveBalanceService
+    LeaveRequestService ..> TimeProvider
+    LeaveRequestService ..> AppDbContext
+    LeaveBalanceService ..> AppDbContext
+```
+
+`LeaveBalanceService` and its controller operation are conditional on FR-08. `EditRequest`/`EditAsync` are conditional on FR-11; `ListDecided`/`ListDecidedAsync` on FR-10. Holiday exclusion and half-day handling are conditional on FR-09 and FR-12 respectively. Dependencies are shown with dashed arrows; they are not ownership or inheritance relationships. `PasswordHasher<User>` and `TimeProvider` are framework types, not custom implementations. The authentication controller's sign-out operation represents the session boundary; ASP.NET Core clears the matching cookie directly as confirmed in [D47](#d47). No JWT revocation or server-side session table is implied.
+
+#### Domain entity classes
+
+```mermaid
+classDiagram
+    direction TB
+    class User {
+        +long Id
+        +string Email
+        +string DisplayName
+        +string PasswordHash
+        +UserRole Role
+    }
+    class LeaveType {
+        +string Code
+        +string DisplayName
+    }
+    class LeaveRequest {
+        +long Id
+        +long EmployeeId
+        +string LeaveTypeCode
+        +DateOnly StartDate
+        +DateOnly EndDate
+        +DayPart DayPart
+        +decimal DaysTaken
+        +LeaveStatus Status
+        +Nullable~long~ DecidedById
+        +Nullable~DateTime~ DecidedAt
+        +string RejectionReason
+        +DateTime CreatedAt
+        +DateTime UpdatedAt
+        +int Version
+    }
+    class LeaveBalance {
+        +long EmployeeId
+        +string LeaveTypeCode
+        +int CalendarYear
+        +decimal AllocatedDays
+        +decimal RemainingDays
+    }
+    class PublicHoliday {
+        +DateOnly HolidayDate
+        +string Name
+    }
+    User "1" -- "0..*" LeaveRequest : employee owner
+    User "0..1" -- "0..*" LeaveRequest : deciding manager
+    LeaveType "1" -- "0..*" LeaveRequest : classifies
+    User "1" -- "0..*" LeaveBalance : owns
+    LeaveType "1" -- "0..*" LeaveBalance : classifies
+```
+
+This entity view maps one-to-one to the ER model; the two User associations have different meanings and require backend role checks. `RejectionReason` is nullable except on rejection. `DateTime` timestamps are UTC; `DateOnly` avoids leave-date timezone shifts. `UserRole`, `DayPart` and `LeaveStatus` are proposed C# enums mapped to the approved database string values (not additional tables). Leave type remains a separate reference entity, not an enum-only schema. Optional `LeaveBalance` and `PublicHoliday` entities are included only if their respective features are delivered; the holiday calendar has no direct foreign key to requests.
+
+#### Class responsibilities and verification
+
+| Class or component | Responsibility | Representative QA |
+|---|---|---|
+| `AuthController`, `AuthService`, `JwtTokenService` | Public sign-in, credential verification using ASP.NET Core PasswordHasher, JWT issuance with one-hour lifetime, current-user identity; protected sign-out at the session boundary. See the confirmed cookie transport and CSRF design in [13.4](#134-data-flow-diagram). | [QA6](#qa6), [QA10](#qa10), [QA34](#qa34), [QA35](#qa35) |
+| `EmployeeLeaveController` | Employee-only HTTP actions; obtain identity from authenticated claims, map input/output DTOs and return appropriate status codes. Never trust an employee ID supplied by a client as proof of ownership. | [QA1](#qa1), [QA5](#qa5), [QA11](#qa11), [QA15](#qa15), [QA23](#qa23) |
+| `ManagerLeaveController` | Manager-only queue, detail and decision actions; optional decided history. Forward reviewed version and reason to the service. | [QA2](#qa2), [QA3](#qa3), [QA4](#qa4), [QA12](#qa12), [QA13](#qa13), [QA29](#qa29) |
+| `LeaveRequestService` | Shared business rules, role/ownership scoping, terminal state checks, request creation/edit/cancel/decision and reads; own transaction and employee-level row lock for every mutation. | [QA8](#qa8), [QA14](#qa14), [QA17](#qa17), [QA24](#qa24), [QA39](#qa39), [QA42](#qa42) |
+| `LeaveCalculator` | Pure calculation of working-day duration and inclusive date/half-day overlap; accepts holiday dates loaded by the service when FR-09 is delivered. No database or HTTP dependency. | [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37) |
+| `LeaveBalanceService` (conditional) | Read yearly allocations; reserve, restore or adjust tracked balance rows within the request service's existing transaction. No independent commit. | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38) |
+| `AppDbContext` | EF Core entity mappings, queries, persistence and database constraints. Optional DbSets only for delivered features. | [QA9](#qa9), [QA27](#qa27), [QA42](#qa42) |
+| `TimeProvider` and business-date conversion | Inject time for deterministic testing; compute the Mauritius business date and UTC timestamps. | [QA16](#qa16), [QA40](#qa40) |
+| ASP.NET Core authorization, JWT middleware, exception handling and `ILogger` | Cross-cutting role policies, token validation, ProblemDetails, safe correlation and structured logging. No separate class or library required merely to wrap built-in functionality. | [QA4](#qa4), [QA6](#qa6), [QA35](#qa35), [QA45](#qa45) |
+
+#### Proposed DTO boundaries
+
+DTOs are separate from EF entities. The following are illustrative contracts, not final API signatures. Never serialise `User.PasswordHash`, navigation graphs or internal token material in ordinary responses.
+
+| DTO | Proposed fields and purpose |
+|---|---|
+| `SignInRequest` | Email and password; validate on server, never log credentials. |
+| `CurrentUserResponse` | Id, display name, email, role; no password hash or JWT. JWT issuance remains inside ASP.NET Core; the JWT is sent only in the HttpOnly cookie, not in the JSON DTO. |
+| `CreateLeaveRequest` / `EditLeaveRequest` | Leave type code, start date, end date, day part (if delivered). Owner, calculated duration, state and timestamps are server-controlled. |
+| `ApproveLeaveRequest` / `RejectLeaveRequest` | Reviewed version; rejection additionally requires non-blank reason. Manager identity and decision timestamp are server-controlled. |
+| `LeaveRequestResponse` | Request id, type, dates, day part, duration, status, timestamps, final decision metadata and version. Manager-facing response may include employee identity; employee responses are restricted to owned requests. |
+| `LeaveBalanceResponse` (conditional) | Leave type, calendar year, allocated days and remaining days for the authenticated employee. |
+
+#### Transaction and dependency boundaries
+
+- Controllers handle HTTP and authorization policies; services enforce ownership, business rules and atomic transitions. Keep `AppDbContext` scoped per request and use the same instance/transaction across request and balance changes. Do not create a generic repository layer just to wrap EF Core.
+- For any leave mutation, identify the target employee from authenticated identity or an authorized request lookup, acquire that employee's row lock inside the transaction, then re-read authoritative request/balance state before checking transitions, versions, overlap and availability. Never rely on a pre-lock snapshot. A failed mutation rolls back all changes. Increment version on each successful mutation; manager decisions require the reviewed version and stale decisions return 409.
+- Calendar overlap uses the approved inclusive-range interpretation ([D41](#d41)), not the set of counted working days. Only active Pending/Approved requests block overlap; opposite single-day halves remain compatible when delivered. Day-count calculation is independent of overlap detection.
+- Confirmed service separation ([D42](#d42)–[D45](#d45)): keep a single request service for both roles and a small pure calculator; use a separate balance helper only when balances are delivered. The balance helper never owns a second transaction.
+- Authenticated identity comes from validated JWT claims; Next.js remains a presentation-only frontend; the browser calls ASP.NET Core directly. See the approved cookie and CSRF flow in [13.4](#134-data-flow-diagram). Authentication middleware, exception handling and logging remain cross-cutting rather than business entities.
+
+**Implementation boundary:** the controller split, shared request service, pure calculator, conditional balance helper and direct EF Core access are confirmed. Exact DTO names, endpoint routes, method signatures and dependency registration are implementation details. No code, builds, diagram rendering or application tests have been executed for this design.
+
+### 13.4 Data flow diagram
+
+**Approved logical data flow — candidate confirmed D46–D49.** The diagrams describe movement of data, not a state diagram or an API route inventory. They follow the [use case model](#131-use-case-diagram), [ER model](#132-entity-relationship-diagram) and approved [class model](#133-class-diagram). Existing requirements and feature priorities remain unchanged. The transport/security choices below refine [D11](#d11), [D15](#d15)–[D17](#d17) and are confirmed in [D46](#d46)–[D49](#d49).
+
+#### Context diagram (level 0)
+
+```mermaid
+flowchart LR
+    G[Guest]
+    E[Employee]
+    M[Manager]
+    P([0. Leave Management System])
+    G -->|Credentials| P
+    P -->|Sign-in result and session| G
+    E -->|Own request inputs and queries| P
+    P -->|Own requests, outcomes and optional balances| E
+    M -->|Queue queries and reviewed decisions| P
+    P -->|Request details and decision results| M
+    E -->|Sign-out request| P
+    M -->|Sign-out request| P
+    P -->|Session cleared| E
+    P -->|Session cleared| M
+```
+
+PostgreSQL and Next.js are inside the system boundary at this level. Guest is an unauthenticated actor, not a stored role.
+
+#### Level 1 — logical data flows
+
+```mermaid
+flowchart TB
+    G[Guest]
+    E[Employee]
+    M[Manager]
+    subgraph S[Leave Management System]
+        P1([1.0 Browser UI and direct API client])
+        P2([2.0 Authentication and identity])
+        P3([3.0 Leave queries and mutations])
+        D1[(D1 Users)]
+        D2[(D2 Leave requests)]
+        D3[(D3 Leave types)]
+        D4[(D4 Yearly balances - optional)]
+        D5[(D5 Public holidays - optional)]
+        P1 -->|Credentials or HttpOnly cookie; required CSRF header for unsafe methods| P2
+        P2 -->|Safe identity result; Set-Cookie or deletion| P1
+        P2 -->|Account lookup| D1
+        D1 -->|Account and password hash| P2
+        P1 -->|HttpOnly cookie and request DTO or query; CSRF header for mutations| P3
+        P3 -->|Safe response DTO or ProblemDetails| P1
+        P3 -->|Employee lock and account lookup| D1
+        D1 -->|Account identity and role| P3
+        P3 -->|Queries and atomic changes| D2
+        D2 -->|Request records and versions| P3
+        P3 -->|Type lookup| D3
+        D3 -->|Type codes and names| P3
+        P3 -->|Balance queries and atomic changes| D4
+        D4 -->|Yearly allocations and remaining days| P3
+        P3 -->|Holiday date query| D5
+        D5 -->|Holiday dates| P3
+    end
+    G -->|Credentials| P1
+    P1 -->|Login result and cookie| G
+    E -->|Own queries, submission, edit or cancellation| P1
+    P1 -->|Own data and action results| E
+    E -->|Sign-out request| P1
+    P1 -->|Session cleared| E
+    M -->|Queue queries and decisions with version| P1
+    P1 -->|Queue, details and action results| M
+    M -->|Sign-out request| P1
+    P1 -->|Session cleared| M
+```
+
+All stores are logical tables within one PostgreSQL database, not separate services. P3 includes the ASP.NET Core authorization middleware, controllers, shared request service, pure calculator and conditional balance helper. Optional stores and flows apply only if the corresponding features are delivered. The login and logout transport is detailed below; no password hash, JWT response body or internal database record is returned to browser JavaScript.
+
+#### Trust boundaries and authentication transport
+
+```mermaid
+flowchart LR
+    B[Browser - React UI]
+    N[Next.js frontend - loopback port]
+    A[ASP.NET Core API - loopback port]
+    DB[(PostgreSQL - internal network)]
+    B -->|Page and asset requests| N
+    N -->|UI and client JavaScript| B
+    B -->|Direct credentialed API requests; cookie and CSRF header| A
+    A -->|Safe JSON or ProblemDetails; Set-Cookie or deletion| B
+    A -->|EF Core queries and transactions| DB
+    DB -->|Stored rows| A
+    T[Reviewer API client] -.->|Direct API tests; cookie jar and required Origin/header| A
+```
+
+Confirmed design ([D46](#d46)–[D49](#d49)):
+
+- **Transport:** Next.js serves the UI and client JavaScript. Browser-side `fetch` calls the configured ASP.NET Core API base URL with `credentials: "include"`; no Next.js API forwarding, BFF, reverse proxy or frontend database access. ASP.NET Core permits credentialed CORS only for the exact configured frontend origin (scheme, hostname and port); allow the required methods and headers, handle OPTIONS preflight without requiring authentication or the CSRF header, and never combine credentials with a wildcard origin. The API validates authentication, roles and ownership on protected calls. CORS is not authorization.
+- **Cookie:** ASP.NET Core issues and validates the JWT, sets a host-only cookie (omit Domain) with HttpOnly, SameSite=Lax, Path=/api and expiry no later than the JWT's one-hour expiry. Use Secure over HTTPS and an explicit local HTTP exception only for the assessment environment. Use the same hostname and scheme for frontend and API; different ports are different origins but do not make them cross-site. Cookies are not isolated by port, so do not treat a port or cookie path as a security boundary. No JWT in React state, browser storage, JSON response bodies, URLs or logs. Do not cache authenticated responses (`Cache-Control: no-store`). Logout is a CSRF-protected API POST that clears the cookie with the matching name and path; previously copied JWTs remain valid until expiry. No refresh tokens or session table.
+- **CSRF:** ASP.NET Core requires the exact configured trusted `Origin` and a custom header (proposed name/value: `X-CSRF-Protection: 1`) for every unsafe browser request, including login and logout. Reject missing, null or mismatched origins or headers with 403, before any mutation. GET/HEAD do not mutate business data; OPTIONS handles preflight only. SameSite and CORS complement but do not replace the server-side CSRF check. No authentication bypass for direct API tools: for manual QA, use a cookie jar and send the configured Origin and required custom header on unsafe requests, including login. Tests can inject invalid or expired cookie JWTs in controlled fixtures without exposing tokens through browser-facing endpoints. No additional bearer-header login endpoint is required.
+- **Local networking:** publish both frontend and API on loopback only, for normal browser use and independent API testing. Proposed Compose mappings are `127.0.0.1:3000:3000` and `127.0.0.1:8080:8080`; use `localhost` consistently in the browser. PostgreSQL is reachable only through the Compose network; use `docker compose exec` for inspection. Exact ports, service names and environment variable names are implementation details. Local HTTP is not production security; production requires HTTPS and a reviewed deployment configuration.
+- **Session bootstrap:** React Context stores safe current-user data and loading/authentication state only, fetched directly from the API on initial load and refresh with credentials included. Do not render protected data until identity is confirmed. A 401 clears UI authentication state and returns the user to login; a 403 shows a forbidden message without treating the user as unauthenticated. ASP.NET Core may clear the matching expired/invalid cookie. The API remains the security boundary.
+
+Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html). The design is confirmed; the security configuration still requires implementation and testing.
+
+#### Main data flows and verification
+
+| Flow | Data and processing | Result / failure behaviour | Traceability |
+|---|---|---|---|
+| F1 — Sign in and restore session | Guest sends credentials directly to the API with the required Origin/header; AuthService verifies the password hash; ASP.NET Core issues the JWT in its HttpOnly cookie. On reload a credentialed current-user call returns safe identity. | Valid login redirects by role; invalid login leaves no authenticated session. Expiry requires sign-in again. | [FR-01](#fr-01), [NFR-04](#nfr-04), [QA10](#qa10), [QA34](#qa34), [QA35](#qa35) |
+| F2 — Employee submission | DTO carries leave type, dates and optional day part. API derives employee identity; request service locks employee row, validates authoritative data, calculates duration and reserves optional balance within one transaction. | Commit Pending request and return saved DTO; reject invalid input or conflicts without partial writes. | [FR-02](#fr-02), [FR-07](#fr-07), [FR-08](#fr-08), [QA1](#qa1), [QA17](#qa17), [QA20](#qa20), [QA39](#qa39) |
+| F3 — Manager review and decision | Manager retrieves pending details and version; submits approve or reject with reviewed version and required rejection reason. Service locks employee, re-reads state and version, records deciding manager and UTC timestamp; restores optional balance on rejection only. | Commit final decision or return 409 for stale/terminal requests; no duplicate decision or balance update. | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05), [QA2](#qa2), [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
+| F4 — Employee returns later | Authenticate if needed; API queries only own requests and returns saved outcomes and optional balances. | UI displays persisted data; no access to other employees' records. | [FR-03](#fr-03), [QA5](#qa5), [QA9](#qa9), [QA2](#qa2), [QA3](#qa3) |
+| F5 — Cancel or edit | Owner submits cancellation or optional edit; service locks employee, checks Pending and validates edit; restores or adjusts optional balance atomically. | Return updated DTO/version, or reject without mutation. | [FR-06](#fr-06), [FR-11](#fr-11), [QA15](#qa15), [QA23](#qa23), [QA24](#qa24) |
+| F6 — Optional read flows | Employee reads yearly allocations; manager reads general decided history; backend applies role/ownership restrictions. | Safe DTOs and loading/empty/error states. No employee-specific manager history feature. | [FR-08](#fr-08), [FR-10](#fr-10), [QA19](#qa19), [QA12](#qa12), [QA38](#qa38), [QA46](#qa46) |
+| F7 — Sign out and error recovery | Direct API sign-out POST with CSRF checks clears the cookie; mutation errors flow through ProblemDetails or equivalent safe transport error. UI clears or refreshes relevant state; conflict requires renewed review, not automatic mutation retry. | No JWT or secrets in responses/logs; appropriate 401/403/409 and safe server errors. | [FR-01](#fr-01), [NFR-12](#nfr-12), [QA34](#qa34), [QA35](#qa35), [QA45](#qa45), [QA47](#qa47) |
+
+#### DFD implementation and verification gate
+
+The candidate approved [D46](#d46)–[D49](#d49). Before marking the design implemented, verify the direct credentialed browser journey, CORS preflight and exact origin policy, unsafe login/logout and authenticated mutation rejection for untrusted/missing/null Origin or missing/wrong custom header, cookie flags and expiry, token non-disclosure, direct API access using a cookie jar, no caching of private data, and loopback-only service exposure. Check [QA26](#qa26), [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45). All QA results remain untested; no application or Mermaid rendering tests have been executed.
+
+### 13.5 Design deliverables
+
+| Diagram | Purpose | Status |
+|---|---|---|
+| Use case | Actors and user goals. | Reviewed in [13.1](#131-use-case-diagram) |
+| ER | Database entities, relationships, keys and integrity constraints. | Approved in [13.2](#132-entity-relationship-diagram) |
+| Class | Backend class responsibilities and relationships. | Approved boundaries in [13.3](#133-class-diagram) |
+| Data flow | Movement of data between users, frontend, backend API and PostgreSQL. | Approved in [13.4](#134-data-flow-diagram) |

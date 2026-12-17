@@ -1,0 +1,7 @@
+**
+!global.json
+!backend/
+!backend/**
+backend/bin
+backend/obj
+backend/.env*
