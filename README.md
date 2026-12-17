@@ -70,6 +70,11 @@ Copy-Item .env.example .env
 
 Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup. On macOS or Linux, use `cp .env.example .env` to copy it.
 
+Set `JWT_SIGNING_KEY` in that same ignored file to the output of
+`[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`
+(PowerShell 7+) or `openssl rand -base64 32`. For a host-run API set
+`Authentication__SigningKey` instead. Keep the key backend-only and out of logs, screenshots and source control.
+
 | Variable | Purpose |
 |---|---|
 | `POSTGRES_DB`, `POSTGRES_USER` | Name and user for the local PostgreSQL database (both default to `leave`). |

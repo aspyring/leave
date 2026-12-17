@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -9,6 +10,7 @@ namespace Leave.Api.Tests;
 public sealed class ApiFixture : IAsyncLifetime
 {
     public const string DemoPassword = "Synthetic-Integration-Test-Password!";
+    private readonly string signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
     private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:18.7-bookworm")
         .WithDatabase("leave_integration")
@@ -29,7 +31,8 @@ public sealed class ApiFixture : IAsyncLifetime
                     ["Database:Name"] = settings.Database,
                     ["Database:Username"] = settings.Username,
                     ["Database:Password"] = settings.Password,
-                    ["Database:DemoPassword"] = DemoPassword
+                    ["Database:DemoPassword"] = DemoPassword,
+                    ["Authentication:SigningKey"] = signingKey
                 })));
     }
 

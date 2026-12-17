@@ -1,4 +1,6 @@
+using Leave.Api.Auth;
 using Leave.Api.Data;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -6,6 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 var frontendOrigin = builder.Configuration["FrontendOrigin"] ?? "http://localhost:3000";
 
 builder.Services.AddControllers();
+builder.Services.AddLeaveJwt();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithOrigins(frontendOrigin)
     .WithMethods("GET")
@@ -27,6 +30,7 @@ builder.Services.AddDbContext<AppDbContext>((services, options) =>
             DatabaseSeed.Seed((AppDbContext)context, builder.Configuration["Database:DemoPassword"])));
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<SymmetricSecurityKey>();
 
 // Use the same synchronous migration path as the EF CLI. EF holds its migration lock
 // while running the seed callback, including when the schema is already up to date.
@@ -45,6 +49,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseCors();
+app.UseAuthentication();
 app.MapControllers();
 
 app.Run();
