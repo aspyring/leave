@@ -1,6 +1,7 @@
-using Leave.Api;
+﻿using Leave.Api;
 using Leave.Api.Auth;
 using Leave.Api.Data;
+using Leave.Api.Leave;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Cors.Infrastructure;
@@ -22,6 +23,7 @@ builder.Services.AddLeaveJwt();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<DummyPasswordHash>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<LeaveRequestService>();
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser().Build())
