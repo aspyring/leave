@@ -1,3 +1,5 @@
+using Leave.Api.Data;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +20,8 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionS
     Timeout = 3,
     CommandTimeout = 3
 }.ConnectionString));
+builder.Services.AddDbContext<AppDbContext>((services, options) =>
+    options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
 
 var app = builder.Build();
 
