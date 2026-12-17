@@ -14,6 +14,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder
 {
     Host = builder.Configuration["Database:Host"] ?? "localhost",
+    Port = builder.Configuration.GetValue("Database:Port", 5432),
     Database = builder.Configuration["Database:Name"] ?? "leave",
     Username = builder.Configuration["Database:Username"] ?? "leave",
     Password = builder.Configuration["Database:Password"],
@@ -47,3 +48,5 @@ app.UseCors();
 app.MapControllers();
 
 app.Run();
+
+public partial class Program;
