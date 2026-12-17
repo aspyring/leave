@@ -21,9 +21,27 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionS
     CommandTimeout = 3
 }.ConnectionString));
 builder.Services.AddDbContext<AppDbContext>((services, options) =>
-    options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
+    options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>())
+        .UseSeeding((context, _) =>
+            DatabaseSeed.Seed((AppDbContext)context, builder.Configuration["Database:DemoPassword"])));
 
 var app = builder.Build();
+
+// Use the same synchronous migration path as the EF CLI. EF holds its migration lock
+// while running the seed callback, including when the schema is already up to date.
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+        app.Logger.LogInformation("Database migrations and seed completed");
+    }
+    catch (Exception exception)
+    {
+        app.Logger.LogError(exception, "Database migrations or seed failed; API startup aborted");
+        throw;
+    }
+}
 
 app.UseCors();
 app.MapControllers();
