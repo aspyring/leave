@@ -1,6 +1,14 @@
-﻿using Leave.Api.Data;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+using Leave.Api.Data;
 
 namespace Leave.Api.Leave;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CreateLeaveRequest(
+    [Required, StringLength(16)] string? LeaveTypeCode,
+    [Required] DateOnly? StartDate,
+    [Required] DateOnly? EndDate);
 
 public sealed record LeaveRequestResponse(long Id, string LeaveTypeCode, DateOnly StartDate, DateOnly EndDate,
     string DayPart, decimal DaysTaken, string Status, DateTime CreatedAt, DateTime UpdatedAt,

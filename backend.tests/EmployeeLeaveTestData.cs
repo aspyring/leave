@@ -1,4 +1,6 @@
-﻿using System.Net.Http.Json;
+﻿using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Net.Http.Headers;
+using System.Net.Http.Json;
 using Leave.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,11 +14,19 @@ internal static class EmployeeLeaveTestData
 
     public static async Task<HttpClient> SignInAsync(ApiFixture fixture, string account)
     {
-        var client = fixture.Factory.CreateClient();
+        var client = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         using var login = await AuthTests.LoginAsync(client, $"{account}@example.test", ApiFixture.DemoPassword);
         login.EnsureSuccessStatusCode();
+        var cookie = SetCookieHeaderValue.Parse(AuthTests.AssertCookie(login, secure: false));
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookie.Name}={cookie.Value}");
         return client;
     }
+
+    public static Task<HttpResponseMessage> SubmitAsync(HttpClient client, object input) =>
+        AuthTests.SendPostAsync(client, Route, JsonContent.Create(input));
+
+    public static object Submission(string start, string end, string type = "Annual") =>
+        new { leaveTypeCode = type, startDate = start, endDate = end };
 
     public static async Task<long> SeedAsync(ApiFixture fixture, DateOnly start, DateOnly end,
         LeaveStatus status = LeaveStatus.Pending, string account = "employee1")
