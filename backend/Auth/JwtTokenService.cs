@@ -5,7 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Leave.Api.Auth;
 
-internal sealed class JwtTokenService(SymmetricSecurityKey key, TimeProvider clock)
+public sealed class JwtTokenService(SymmetricSecurityKey key, TimeProvider clock)
 {
     internal const string CookieName = "leave_auth";
     internal const string Issuer = "leave-api";

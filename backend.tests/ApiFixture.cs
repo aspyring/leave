@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -34,7 +35,8 @@ public sealed class ApiFixture : IAsyncLifetime
                     ["Database:DemoPassword"] = DemoPassword,
                     ["Authentication:SigningKey"] = signingKey,
                     ["Authentication:AllowLocalHttp"] = "true"
-                })));
+                }))
+                .ConfigureServices(services => services.AddControllers().AddApplicationPart(typeof(RoleProbeController).Assembly)));
     }
 
     public async Task DisposeAsync()

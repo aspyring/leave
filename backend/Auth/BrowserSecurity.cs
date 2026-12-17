@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Cors.Infrastructure;
 
 namespace Leave.Api.Auth;
 
-internal sealed class BrowserSecurity
+public sealed class BrowserSecurity
 {
     public const string CsrfHeader = "X-CSRF-Protection";
     public const string LocalEnvironment = "LocalAssessment";
