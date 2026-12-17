@@ -1,18 +1,16 @@
 using Leave.Api.Auth;
 using Leave.Api.Data;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
-var frontendOrigin = builder.Configuration["FrontendOrigin"] ?? "http://localhost:3000";
-
 builder.Services.AddControllers();
 builder.Services.AddLeaveJwt();
-builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
-    .WithOrigins(frontendOrigin)
-    .WithMethods("GET")
-    .AllowCredentials()));
+builder.Services.AddSingleton<BrowserSecurity>();
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>().Configure<BrowserSecurity>((options, security) => security.ConfigureCors(options));
 
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder
 {
@@ -27,10 +25,12 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionS
 builder.Services.AddDbContext<AppDbContext>((services, options) =>
     options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>())
         .UseSeeding((context, _) =>
-            DatabaseSeed.Seed((AppDbContext)context, builder.Configuration["Database:DemoPassword"])));
+            DatabaseSeed.Seed((AppDbContext)context, builder.Environment.IsEnvironment(BrowserSecurity.LocalEnvironment)
+                ? builder.Configuration["Database:DemoPassword"] : null)));
 
 var app = builder.Build();
 _ = app.Services.GetRequiredService<SymmetricSecurityKey>();
+var browserSecurity = app.Services.GetRequiredService<BrowserSecurity>();
 
 // Use the same synchronous migration path as the EF CLI. EF holds its migration lock
 // while running the seed callback, including when the schema is already up to date.
@@ -48,7 +48,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseRouting();
 app.UseCors();
+app.Use((context, next) => browserSecurity.CheckRequestAsync(context, next, app.Logger));
 app.UseAuthentication();
 app.MapControllers();
 

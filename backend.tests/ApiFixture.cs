@@ -23,7 +23,7 @@ public sealed class ApiFixture : IAsyncLifetime
         await database.StartAsync();
         var settings = new NpgsqlConnectionStringBuilder(database.GetConnectionString());
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(
+            builder.UseEnvironment("LocalAssessment").ConfigureAppConfiguration(config => config.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
                     ["Database:Host"] = settings.Host,
@@ -32,7 +32,8 @@ public sealed class ApiFixture : IAsyncLifetime
                     ["Database:Username"] = settings.Username,
                     ["Database:Password"] = settings.Password,
                     ["Database:DemoPassword"] = DemoPassword,
-                    ["Authentication:SigningKey"] = signingKey
+                    ["Authentication:SigningKey"] = signingKey,
+                    ["Authentication:AllowLocalHttp"] = "true"
                 })));
     }
 
