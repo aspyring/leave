@@ -54,7 +54,7 @@ The application is intended for employees who need to request time off and manag
 
 ## 2. Setup guide
 
-This setup starts the frontend, API and PostgreSQL ([issue #6](https://github.com/aspyring/leave/issues/6)) and initializes the core leave database ([issue #7](https://github.com/aspyring/leave/issues/7)). Authentication and leave workflows are not implemented yet.
+This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)), initializes the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the authentication API ([#8](https://github.com/aspyring/leave/issues/8)). Frontend sign-in and leave workflows are not implemented yet.
 
 ### Prerequisites
 
@@ -70,15 +70,22 @@ Copy-Item .env.example .env
 
 Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup. On macOS or Linux, use `cp .env.example .env` to copy it.
 
-Set `JWT_SIGNING_KEY` in that same ignored file to the output of
-`[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`
-(PowerShell 7+) or `openssl rand -base64 32`. For a host-run API set
-`Authentication__SigningKey` instead. Keep the key backend-only and out of logs, screenshots and source control.
+Generate `JWT_SIGNING_KEY` in that same ignored file. In PowerShell:
+
+```powershell
+$keyBytes = New-Object byte[] 32
+$keyGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $keyGenerator.GetBytes($keyBytes) } finally { $keyGenerator.Dispose() }
+[Convert]::ToBase64String($keyBytes)
+```
+
+On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored file; don't share it. For a host-run API set `Authentication__SigningKey` instead.
 
 | Variable | Purpose |
 |---|---|
 | `POSTGRES_DB`, `POSTGRES_USER` | Name and user for the local PostgreSQL database (both default to `leave`). |
 | `POSTGRES_PASSWORD` | Required local database password, supplied to PostgreSQL and the API, never the frontend. |
+| `JWT_SIGNING_KEY` | Required backend-only Base64 signing key (generate 32 random bytes as above); the API fails startup on a missing or invalid key. Changing the key invalidates existing sessions. |
 | `DEMO_ACCOUNT_PASSWORD` | Optional local-only password for **new** demo accounts. Omit for the public demo default below, or set to an empty value to skip creating demo accounts. Neither option changes an existing account. |
 | `FRONTEND_ORIGIN` | Exact browser origin the API allows through credentialed CORS. Defaults to `http://localhost:3000`; omit the trailing slash. |
 | `NEXT_PUBLIC_API_BASE_URL` | Browser-facing API origin. Defaults to `http://localhost:8080`. Next.js embeds it at build time; rebuild the frontend after changing it. |
@@ -115,6 +122,33 @@ Compose defaults to the public password `LeaveDemo-Local-2026!` for these synthe
 
 The seed also adds the `Annual` and `Sick` leave types. It does not create requests. Run `docker compose restart backend` to rerun the seed without resetting data. Existing users and leave types are matched by email and type code; no rows are overwritten. To apply a changed environment value, recreate the backend with `docker compose up -d backend`; a new password only applies to accounts created after the change.
 
+### Authentication API
+
+| Endpoint | Access and result |
+|---|---|
+| `POST /api/auth/login` | Public with CSRF checks; accepts JSON `email` and `password`. Returns a safe identity and sets the cookie on success; invalid credentials return generic 401. |
+| `GET /api/auth/me` | Returns `id`, `displayName`, `email` and `role` using the validated subject and a database projection; missing/invalid session or missing/changed account role returns 401. |
+| `POST /api/auth/logout` | Authenticated and CSRF-protected. Deletes the matching cookie and returns 204. An expired session returns 401; the frontend should clear its local state on 401, and not treat a 403 or network failure as confirmed logout. |
+
+The API is protected by default; login and both health checks are public. Separate Employee and Manager policies have no role inheritance. Authorization uses the signed claims, not a client-supplied role or user ID. Login uses the existing PasswordHasher-compatible hashes (email is normalized, password whitespace is preserved); supported older hashes upgrade on successful verification. Errors use ProblemDetails with a trace ID; logs record outcomes, not credentials or request bodies.
+
+The API issues a **60-minute HS256 JWT** only in the host-only `leave_auth` cookie (HttpOnly, SameSite=Lax, Path=/api). The validation clock rejects the JWT at `exp` with no grace period. API responses use `Cache-Control: no-store`; there is no bearer-header fallback. Browser requests go directly to the API with `credentials: "include"`. Unsafe methods require the configured exact `Origin` and `X-CSRF-Protection: 1` before authentication/authorization. Missing/invalid CSRF inputs yield 403, then otherwise missing authentication yields 401 and insufficient role yields 403. Trusted preflight is unauthenticated. Add future methods explicitly to the CORS allowlist as their endpoints ship; do not weaken the unsafe-method check.
+
+Compose and the host-run HTTP profile explicitly select `LocalAssessment` and opt into non-Secure cookies over loopback HTTP. Outside this exception, configure an HTTPS frontend origin and serve the API over HTTPS with a trusted certificate; HTTP API traffic is refused and cookies are Secure. Keep the frontend and API on the same hostname and scheme. Production does not create demo accounts; never reuse a demo database for production. See [K3](#k3) for the assessment trade-offs.
+
+**Direct API check (PowerShell at default ports):** Use a disposable in-memory cookie jar. Substitute the configured frontend origin and the local demo password if overridden.
+
+```powershell
+$api = 'http://localhost:8080'
+$headers = @{ Origin = 'http://localhost:3000'; 'X-CSRF-Protection' = '1' }
+$credentials = @{ email = 'employee1@example.test'; password = 'LeaveDemo-Local-2026!' } | ConvertTo-Json
+Invoke-RestMethod "$api/api/auth/login" -Method Post -ContentType 'application/json' -Headers $headers -Body $credentials -SessionVariable leaveSession
+Invoke-RestMethod "$api/api/auth/me" -WebSession $leaveSession
+Invoke-WebRequest "$api/api/auth/logout" -Method Post -Headers $headers -WebSession $leaveSession -UseBasicParsing | Select-Object StatusCode
+```
+
+Repeat with the manager and confirm `/api/auth/me` returns 401 after logout. Omit either CSRF header on an unsafe request and expect 403. Do not print cookie values or dump the jar as QA evidence.
+
 ### Stop and reset
 
 ```powershell
@@ -140,7 +174,14 @@ npm run build
 npm run typecheck
 ```
 
-API integration tests are deferred until there is application behaviour to test ([D33](#d33)). See the [QA record](#9-qa-record) for full assessment scenarios.
+With Docker running in Linux-container mode, run the [D33](#d33) PostgreSQL-backed suite from the repository root. It starts its own disposable database; the Compose stack does not need to run.
+
+```powershell
+dotnet restore backend.tests/Leave.Api.Tests.csproj --locked-mode
+dotnet test backend.tests/Leave.Api.Tests.csproj --no-restore -c Release
+```
+
+See [issue #8 verification](#issue-8-authentication-verification) for test scope and remaining manual QA.
 
 ### Infrastructure verification
 
@@ -222,21 +263,21 @@ These are proposals for this exercise, not company policy. R3 balance checks, R4
 
 | ID | Rule | Enforced in (UI / API / DB) | Rationale |
 |---|---|---|---|
-| R1 | Any manager can approve or reject any pending request; employees cannot decide. | API (role check) and UI | Matches Q6; employees must never reach the decision actions. |
+| <a id="r1"></a>R1 | Any manager can approve or reject any pending request; employees cannot decide. | API (role check) and UI | Matches Q6; employees must never reach the decision actions. |
 | R2 | Rejecting a request requires a non-empty reason. | API validation and UI | Matches Q4. |
 | R3 | Each request is for one leave type (annual or sick) and is checked against the remaining balance of that type and calendar year. | API and UI | Matches Q7 and the balance feature. |
 | R4 | Seeded balances per employee per supported calendar year: 22 annual days and 15 sick days (subject to A1 verification). | Seed data | Matches A1. |
 | R5 | A new request is blocked if it starts in the past or overlaps another pending or approved request of the same employee. Overlap is checked at half-day level, so a morning request and an afternoon request on the same date do not overlap. Rejected and cancelled requests do not count. Inclusive calendar date ranges are compared, even if their intersection contains only a non-working date; opposite single-day halves remain compatible when half days are delivered. | API and UI | Matches Q3 and Q7; [D41](#d41). |
 | R6 | Days taken are the working days in the range, excluding weekends and Mauritian public holidays. | API and UI | Matches Q2; the API and UI must show the same number. |
 | R7 | Days are reserved from the balance when a request is submitted, and restored if it is rejected or cancelled. | API | Matches Q5. |
-| R8 | Only employees can submit requests; managers can only decide them. | API (role check) and UI | Matches Q8. |
+| <a id="r8"></a>R8 | Only employees can submit requests; managers can only decide them. | API (role check) and UI | Matches Q8. |
 | R9 | Requests are only accepted for dates within 2026 or 2027, as covered by the seeded holiday list; other dates are rejected with a clear message. | API and UI | Matches Q9. |
 | R10 | Half days are supported only as a single-day request (morning or afternoon) and count as 0.5 of a working day; balances are tracked in half-day steps. | UI, API and DB | Matches Q7 and Q10; the balance column must hold 0.5 steps. |
 | R11 | An employee can edit their own request only while it is pending. An edit is validated like a new request and the reserved balance is adjusted. | API and UI | Matches Q11. |
 | R12 | Managers can see pending requests and a history of decided (approved or rejected) requests. | API and UI | Matches Q12. |
 | R13 | Employees may cancel only their own pending requests; decided and cancelled requests are terminal. | API and UI | Matches Q1 and the required lifecycle. |
 | R14 | Each approval or rejection records the deciding manager and the decision timestamp. | API and DB | Supports a durable, traceable outcome. |
-| R15 | Employees may access only their own requests. | API and UI | Enforces separation between employees. |
+| <a id="r15"></a>R15 | Employees may access only their own requests. | API and UI | Enforces separation between employees. |
 | R16 | Reject requests containing zero working days. | API and UI | Matches Q13 and D19. |
 | R17 | Reject cross-calendar-year requests. When balances are delivered, maintain one allocation per employee, leave type and year, without accrual or carry-over. | API, UI and DB (balance uniqueness) | Matches Q14 and D20. |
 | R18 | All leave mutations shall acquire the same employee-level database row lock within a transaction before validating and updating requests or balances. | API and DB | [D21](#d21); prevents concurrent overlaps and overspending across leave types. |
@@ -258,35 +299,35 @@ Risk ratings are qualitative planning estimates (not measured probabilities). De
 
 | ID | Risk | Likelihood | Impact | Mitigation / verification |
 |---|---|---|---|---|
-| K1 | Time runs out | High | High | Deliver Must-have requirements first; defer optional scope explicitly. See [priorities](#35-priorities). |
-| K2 | Docker setup fails on a clean checkout | Medium | High | Establish Compose early; repeat the clean-clone check ([QA26](#qa26)). |
-| K3 | Authentication or authorization vulnerabilities | Medium | High | Enforce backend role and ownership checks, secure cookies and CSRF protection; use direct API checks ([NFR-04](#nfr-04), [QA35](#qa35)). |
+| <a id="k1"></a>K1 | Time runs out | High | High | Deliver Must-have requirements first; defer optional scope explicitly. See [priorities](#35-priorities). |
+| <a id="k2"></a>K2 | Docker setup fails on a clean checkout | Medium | High | Establish Compose early; repeat the clean-clone check ([QA26](#qa26)). |
+| <a id="k3"></a>K3 | Authentication or authorization vulnerabilities | Medium | High | Enforce backend role and ownership checks, secure cookies and CSRF protection; see [authentication sub-risks](#k3--authentication-and-authorization) and [NFR-04](#nfr-04). |
 | K4 | Concurrent requests corrupt balances or create overlaps | Medium | High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). |
 | K5 | Manager decides on stale request details | Medium | High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). |
 | K6 | Incorrect holiday calculations | Medium | Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). |
 | K7 | Incorrect annual allocations | Medium | High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). |
-| K8 | Unfamiliar libraries slow delivery | Medium | Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). |
-| K9 | Insufficient QA time | Medium | High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). |
-| K10 | Documentation diverges from implementation | Medium | High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). |
-| K11 | AI-generated code is poorly understood | Medium | High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). |
+| <a id="k8"></a>K8 | Unfamiliar libraries slow delivery | Medium | Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). |
+| <a id="k9"></a>K9 | Insufficient QA time | Medium | High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). |
+| <a id="k10"></a>K10 | Documentation diverges from implementation | Medium | High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). |
+| <a id="k11"></a>K11 | AI-generated code is poorly understood | Medium | High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). |
 
 #### K3 — Authentication and authorization
 
-These sub-risks track [issue #8](https://github.com/aspyring/leave/issues/8). Likelihood/impact refer to the assessment environment. Role policies support R1 and R8; R15 ownership still requires endpoint-level checks in issue #9.
+These sub-risks track [issue #8](https://github.com/aspyring/leave/issues/8). Likelihood/impact refer to the assessment environment; status is based on the [verification record](#issue-8-authentication-verification). Role policies support [R1](#r1) and [R8](#r8); [R15](#r15) ownership still requires endpoint-level checks in [#9](https://github.com/aspyring/leave/issues/9).
 
 | ID | Risk | Likelihood/impact | Mitigation and residual risk | Traceability | Status |
 |---|---|---|---|---|---|
-| <a id="k3-1"></a>K3.1 | Self-issued JWTs | Low/High | Keep local assessment design; production should use OAuth/OIDC. Accepted assessment trade-off. | [D11](#d11), [D17](#d17); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Proposed |
-| <a id="k3-2"></a>K3.2 | Insecure HTTP or unusable local cookies | Medium/High | Secure by default; explicit loopback-only HTTP exception. Local HTTP is not production-safe. | [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34) | Proposed |
-| <a id="k3-3"></a>K3.3 | Bearer-header fallback | Medium/High | Read only the cookie; test header-only requests. No alternate credential transport. | [D46](#d46), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Proposed |
-| <a id="k3-4"></a>K3.4 | Expired JWT accepted within clock skew | Medium/High | Enforce UTC expiry with no grace; test exact boundary. Hosts still need synchronized clocks. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA34](#qa34) | Proposed |
-| <a id="k3-5"></a>K3.5 | CSRF and authentication error precedence | Medium/High | Check Origin/header before authentication; reject without mutation. This does not defend against trusted-origin XSS. | [D46](#d46), [D48](#d48); [FR-01](#fr-01), [NFR-04](#nfr-04), [NFR-12](#nfr-12); [QA35](#qa35), [QA45](#qa45) | Proposed |
-| <a id="k3-6"></a>K3.6 | Copied token remains usable after logout | Low/High | Delete the matching cookie and bound lifetime. Replay until expiry is accepted under D16. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Proposed |
-| <a id="k3-7"></a>K3.7 | Stale role claims | Low/High | Compare current-user role with database role on bootstrap. Other endpoints can still trust stale claims until expiry. | [D11](#d11), [D16](#d16), [D42](#d42); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA4](#qa4), [QA34](#qa34) | Proposed |
-| <a id="k3-8"></a>K3.8 | Cookies shared across ports on a host | Medium/Medium | Use consistent hostname/scheme, `/api` path and loopback-only bindings. Path and port do not isolate cookies. | [D46](#d46), [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34), [QA35](#qa35) | Proposed |
-| <a id="k3-9"></a>K3.9 | Public demo credentials and repeated guesses | Medium/High | Local synthetic users only; generic failures. Production must not reuse seeded demo accounts; throttling deferred. | [D17](#d17), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Proposed |
+| <a id="k3-1"></a>K3.1 | Self-issued JWTs | Low/High | Keep local assessment design; production should use OAuth/OIDC. Accepted assessment trade-off. | [D11](#d11), [D17](#d17); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Accepted assessment trade-off |
+| <a id="k3-2"></a>K3.2 | Insecure HTTP or unusable local cookies | Medium/High | Secure by default; explicit loopback-only HTTP exception. Local HTTP is not production-safe. | [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34) | Verified: local HTTP and production-mode HTTPS integration |
+| <a id="k3-3"></a>K3.3 | Bearer-header fallback | Medium/High | Read only the cookie; test header-only requests. No alternate credential transport. | [D46](#d46), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Verified: cookie-only HTTP tests |
+| <a id="k3-4"></a>K3.4 | Expired JWT accepted within clock skew | Medium/High | Enforce UTC expiry with no grace; test exact boundary. Hosts still need synchronized clocks. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA34](#qa34) | Verified: before, at and after expiry |
+| <a id="k3-5"></a>K3.5 | CSRF and authentication error precedence | Medium/High | Check Origin/header before authentication; reject without mutation. This does not defend against trusted-origin XSS. | [D46](#d46), [D48](#d48); [FR-01](#fr-01), [NFR-04](#nfr-04), [NFR-12](#nfr-12); [QA35](#qa35), [QA45](#qa45) | Verified: login/logout and test mutation |
+| <a id="k3-6"></a>K3.6 | Copied token remains usable after logout | Low/High | Delete the matching cookie and bound lifetime. Replay until expiry is accepted under D16. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Verified deletion; accepted replay window |
+| <a id="k3-7"></a>K3.7 | Stale role claims | Low/High | Compare current-user role with database role on bootstrap. Other endpoints can still trust stale claims until expiry. | [D11](#d11), [D16](#d16), [D42](#d42); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA4](#qa4), [QA34](#qa34) | Verified bootstrap; accepted stateless window |
+| <a id="k3-8"></a>K3.8 | Cookies shared across ports on a host | Medium/Medium | Use consistent hostname/scheme, `/api` path and loopback-only bindings. Path and port do not isolate cookies. | [D46](#d46), [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34), [QA35](#qa35) | Verified loopback and browser transport; shared host scope remains |
+| <a id="k3-9"></a>K3.9 | Public demo credentials and repeated guesses | Medium/High | Local synthetic users only; generic failures. Production must not reuse seeded demo accounts; throttling deferred. | [D17](#d17), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Verified seeding and generic errors; throttling deferred |
 
-Related delivery controls: K1 limits #8 to backend auth; K2 covers reviewer key setup and Compose startup; K8 favours framework primitives; K9 pairs changes with incremental tests; K10 reconciles contracts and evidence here; K11 records AI contributions and interview rationale.
+Related delivery controls: [K1](#k1) limits #8 to backend auth; [K2](#k2) covers reviewer key setup and Compose startup; [K8](#k8) favours framework primitives; [K9](#k9) pairs changes with incremental tests; [K10](#k10) reconciles contracts and evidence here; [K11](#k11) records AI contributions and interview rationale.
 
 ### 3.7 Verification plan
 
@@ -583,11 +624,11 @@ Use the [requirements](#39-requirements) for acceptance criteria and the [verifi
 | <a id="qa3"></a>QA3 | Manager rejects a pending request | Reject a second pending request with a reason; sign in as its owner. | Status Rejected with the reason saved and visible to the employee | | Not tested | |
 | <a id="qa4"></a>QA4 | Employee tries to approve or reject (direct API call) | Call the decision endpoint with an employee session cookie and valid CSRF Origin/header. | Forbidden; request status unchanged | | Not tested | |
 | <a id="qa5"></a>QA5 | Employee reads another employee's request (direct API call) | Use Employee 2 session cookie to retrieve Employee 1 request. | Forbidden or not found; no data returned | | Not tested | |
-| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | | Not tested | |
+| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | API 401 verified; frontend redirect pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
 | <a id="qa7"></a>QA7 | Invalid input (end before start, missing fields) | Submit missing fields and an end date before the start date. | Rejected with a clear message in the UI and an error from the API | | Not tested | |
 | <a id="qa8"></a>QA8 | Decide a request that is already decided | Attempt a second decision on an approved or rejected request. | Blocked; status unchanged | | Not tested | |
 | <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | Seeded users and a directly inserted rejected request, including its decision fields, were unchanged. The API write path is not implemented. | Pass (database only) | [Issue #7 database verification](#issue-7-database-verification) |
-| <a id="qa10"></a>QA10 | Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies. | Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | | Not tested | |
+| <a id="qa10"></a>QA10 | Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies. | Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | All seeded accounts, bad credentials and invalid/expired tokens verified at the API; login UI pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
 | <a id="qa11"></a>QA11 | Manager submits leave | Call the employee submission endpoint with a manager session cookie and valid CSRF Origin/header. | Access is denied; no request is stored. | | Not tested | |
 | <a id="qa12"></a>QA12 | Manager queue and history | Create requests as both employees; review as manager; decide one. | Both pending requests are visible; the decided request leaves the queue and, if history is delivered, appears there. | | Not tested | |
 | <a id="qa13"></a>QA13 | Rejection reason | Attempt rejection with missing, empty and whitespace-only reasons. | API rejects each attempt; request remains Pending. | | Not tested | |
@@ -605,14 +646,14 @@ Use the [requirements](#39-requirements) for acceptance criteria and the [verifi
 | <a id="qa25"></a>QA25 | Half days | Submit AM and PM on one working date; duplicate AM; overlap a full day; try a multi-date or non-working-day half day. | Valid halves count as 0.5; invalid combinations are blocked. | | Not tested | |
 | <a id="qa26"></a>QA26 | Clean checkout | Clone into a new directory and follow setup instructions exactly; inspect Compose port bindings and database exposure. | All services start; migrations, seed accounts and documented URLs work; only frontend/API loopback ports are published and PostgreSQL has no host port. | Clean clone started and seeded with alternate loopback ports; default ports and sign-in were not exercised in that clone. | Partial | [Clean-checkout verification](#clean-checkout-verification) |
 | <a id="qa27"></a>QA27 | Repeatable seed | Restart or rerun the documented non-destructive seed process. | No duplicate accounts or overwritten existing requests/balances. | Account IDs and hashes, changed account/type names, and a stored decision were unchanged after Compose down/up; balances are not implemented. | Pass (current schema) | [Issue #7 database verification](#issue-7-database-verification) |
-| <a id="qa28"></a>QA28 | Credential and configuration review | Inspect password persistence, example configuration and tracked files. | Passwords are hashed; no real credentials or secrets are tracked. | | Not tested | |
+| <a id="qa28"></a>QA28 | Credential and configuration review | Inspect password persistence, example configuration and tracked files. | Passwords are hashed; no real credentials or secrets are tracked. | Password hashes, legacy rehash, example config and #8 changes reviewed. | Verified for #8 | [#8 evidence](#issue-8-authentication-verification) |
 | <a id="qa29"></a>QA29 | Concurrent decisions | Send competing approval and rejection calls for one pending request. | Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | | Not tested | |
 | <a id="qa30"></a>QA30 | Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure. | Controls remain accessible and feedback explains the state and next action. | | Not tested | |
 | <a id="qa31"></a>QA31 | Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR. | Required history and validation evidence are accessible. | | Not tested | |
 | <a id="qa32"></a>QA32 | Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence. | Required sections are complete; claims match observations and links resolve. | | Not tested | |
-| <a id="qa33"></a>QA33 | Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations. | Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | | Not tested | |
-| <a id="qa34"></a>QA34 | Session lifecycle and cookie policy | Sign in from the trusted frontend using direct credentialed requests; inspect API Set-Cookie flags, reload, sign out and retry protected routes. Test controlled expired/invalid JWT cookies, direct API login with a cookie jar and no-store on authenticated responses. | API owns cookie issuance/deletion; host-only, HttpOnly, SameSite=Lax, Path=/api, expiry at most one hour; Secure over HTTPS, local HTTP exception only. Reload retains valid session; logout/expiry require sign-in. No JWT in browser JavaScript, storage, JSON bodies, URLs or logs. | | Not tested | |
-| <a id="qa35"></a>QA35 | Credentialed CORS and CSRF | Exercise trusted-origin OPTIONS preflight and legitimate login, mutation and logout using the required header. Try untrusted, missing, null and mismatched Origin, and missing/wrong header on unsafe requests (including login/logout); use direct API calls to verify server rejection independent of browser CORS. Inspect data before/after; verify GET/HEAD do not mutate business data. | Exact configured frontend origin is allowed with credentials; no wildcard credentialed access; preflight works without auth. Invalid unsafe requests return 403 without state change; trusted requests with valid credentials and required header succeed. | | Not tested | |
+| <a id="qa33"></a>QA33 | Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations. | Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | 42 authentication/infrastructure cases passed; ownership, concurrency and other leave cases pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
+| <a id="qa34"></a>QA34 | Session lifecycle and cookie policy | Sign in from the trusted frontend using direct credentialed requests; inspect API Set-Cookie flags, reload, sign out and retry protected routes. Test controlled expired/invalid JWT cookies, direct API login with a cookie jar and no-store on authenticated responses. | API owns cookie issuance/deletion; host-only, HttpOnly, SameSite=Lax, Path=/api, expiry at most one hour; Secure over HTTPS, local HTTP exception only. Reload retains valid session; logout/expiry require sign-in. No JWT in browser JavaScript, storage, JSON bodies, URLs or logs. | Cookie flags, expiry, cookie-only transport, direct browser reload and logout verified; frontend route flow and deployed TLS pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
+| <a id="qa35"></a>QA35 | Credentialed CORS and CSRF | Exercise trusted-origin OPTIONS preflight and legitimate login, mutation and logout using the required header. Try untrusted, missing, null and mismatched Origin, and missing/wrong header on unsafe requests (including login/logout); use direct API calls to verify server rejection independent of browser CORS. Inspect data before/after; verify GET/HEAD do not mutate business data. | Exact configured frontend origin is allowed with credentials; no wildcard credentialed access; preflight works without auth. Invalid unsafe requests return 403 without state change; trusted requests with valid credentials and required header succeed. | Auth and test-only mutation rejected without side effects; actual leave mutations pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
 | <a id="qa36"></a>QA36 | Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range. | API rejects each request; no request or balance change is persisted. | | Not tested | |
 | <a id="qa37"></a>QA37 | Cross-year request | Submit a range from December 2026 to January 2027 using a controlled date before the start; repeat for an edit if delivered. | Clear rejection; no request or balance change is persisted. | | Not tested | |
 | <a id="qa38"></a>QA38 | Yearly balance isolation | With balances delivered, inspect both years and types; submit, approve, reject and cancel requests in each year; rerun seeding. If editing is delivered, move a pending request to another supported year and test insufficient destination balance. | Only the relevant allocation changes; no carry-over or duplicate seed; a valid edit transfers the reservation atomically and an invalid edit leaves both allocations unchanged. | | Not tested | |
@@ -622,7 +663,7 @@ Use the [requirements](#39-requirements) for acceptance criteria and the [verifi
 | <a id="qa42"></a>QA42 | Layered backend review | Trace a request from controller through service to EF Core; inspect authorization, validation, transactions and DTO mapping. | HTTP concerns remain in the three role-separated controllers; the shared request service coordinates transactions, the calculator is pure, the optional balance helper uses the same scoped DbContext and transaction, and services use EF Core directly. No Next.js API forwarding, BFF, reverse proxy, authentication or core business rules; browser calls ASP.NET Core directly. | | Not tested | |
 | <a id="qa43"></a>QA43 | Lightweight performance (Should) | Warm up local Compose; seed 1,000 synthetic requests; exercise representative API reads and writes with 10 concurrent authenticated users; time representative page loads. Record machine, workload, tool, sample count and timings. | API p95 at or below 500 ms; typical page loading within 2 seconds; no unexpected server errors. | | Not tested | |
 | <a id="qa44"></a>QA44 | Selected accessibility and responsive criteria | Inspect desktop/tablet layouts, keyboard traversal, visible focus, associated labels, contrast, text status indicators, error association and dialog focus. | Selected criteria in NFR-06 are met; no claim of full WCAG compliance. | | Not tested | |
-| <a id="qa45"></a>QA45 | Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events. | Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | | Not tested | |
+| <a id="qa45"></a>QA45 | Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events. | Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | Auth 400/401/403/500 and log redaction verified; leave errors, stale-state 409 and UI pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
 | <a id="qa46"></a>QA46 | Role-specific navigation and focused views | Sign in as both roles; inspect default dashboard and links; visit the other role's protected route; check optional screens only when delivered. | Each role lands on its permitted dashboard with shared layout and relevant actions; forbidden routes cannot reveal protected data; optional screens match delivered scope. | | Not tested | |
 | <a id="qa47"></a>QA47 | Action feedback and confirmation | Exercise valid and invalid submission, edit if delivered, approve, reject and cancel; dismiss then confirm each terminal dialog; simulate slow response, API failure, stale version and session expiry. | Field errors and persistent failures are actionable; success toast and refreshed data match persistence; pending mutation controls prevent duplicate clicks; dismissing confirmations causes no mutation; conflict prompts review again; expiry explains reauthentication. | | Not tested | |
 
@@ -639,12 +680,29 @@ Verified locally on PostgreSQL 18.7 using an isolated Compose project and altern
 
 ---
 
+### Issue #8 authentication verification
+
+Verified 2026-12-18 (Mauritius) at implementation commit `8a63f5c`. The planned UI and leave workflow verification is separate.
+
+| Check | Result |
+|---|---|
+| Locked restore, Release suite and model drift ([QA33](#qa33), [QA41](#qa41)) | **42 passed, 0 failed, 0 skipped** using xUnit, WebApplicationFactory and PostgreSQL 18.7 Testcontainers. No EF model drift. |
+| Auth and policy tests ([QA6](#qa6), [QA10](#qa10), [QA28](#qa28)) | All seeded roles, generic failures, legacy rehash, anonymous 401 and wrong-role 403 passed. Role tests use test-host-only routes; these do not pass [QA4](#qa4) or [QA11](#qa11) on real leave operations. |
+| Security integration ([QA34](#qa34), [QA35](#qa35), [QA45](#qa45)) | Validated cookie-only transport, exact expiry, bad JWT rejection, secure production-mode cookie and HTTP refusal, disabled production demo seed, CSRF rejection without state changes, safe ProblemDetails and correlated log output without fixture secrets. HTTPS was simulated by the test host, not a deployed TLS connection. |
+| Local Compose and direct API ([QA26](#qa26), [QA27](#qa27), [QA34](#qa34)) | Built API and frontend, started fresh PostgreSQL using alternate loopback ports with no database host binding, exercised login/me/logout for all three accounts and both preflight origins, inspected cookie flags and Docker logs, and confirmed account IDs and hashes persisted across a database/API stop and restart. Container SDK 10.0.405 and ASP.NET Core 10.0.16; patched the JWT dependency's [cryptography advisory](https://github.com/advisories/GHSA-jhxf-6qff-p2jg). |
+| Clean clone ([QA26](#qa26)) | Copied the example configuration, generated fresh secrets, built and started the three services on separate alternate loopback ports with a new volume, and passed database health, manager login and logout. The existing default-port stack was left untouched. |
+| Browser transport ([QA34](#qa34), [QA35](#qa35)) | Existing health button worked. From the running frontend origin, direct browser fetch logged in an employee, exposed safe fields but not Set-Cookie, retained identity after reload, rejected logout without the header without losing the session, then logged out with the header and returned 401. This was a browser transport check, not the future login or protected-route UI. |
+
+Pending: frontend session and routes ([#12](https://github.com/aspyring/leave/issues/12)); ownership and CSRF on actual employee/manager operations ([#9](https://github.com/aspyring/leave/issues/9), [#10](https://github.com/aspyring/leave/issues/10)); full employee → manager → employee workflow and deployment-level HTTPS verification.
+
+---
+
 ## 10. Defects, fixes and retests
 
 | ID | Found in (QA ID) | Description | Fix (commit / PR) | Retest result | Status |
 |---|---|---|---|---|---|
-| B1 | | | | | |
-| B2 | | | | | |
+| B1 | [QA10](#qa10) | During development, MVC rejected validation attributes on the initial positional login DTO. | Use an explicit request class with property validation (`08fb2ca`). | Login, invalid input and generic failures passed. | Fixed before commit |
+| B2 | [QA45](#qa45) | Wrong-role response in the test host lacked a ProblemDetails body. | Register the API problem writer before MVC; write auth rejections explicitly and mark the probe as an API controller (`025e105`). | Wrong-role 403 has a sanitized body and correlation ID. | Fixed and retested |
 
 ---
 
@@ -654,16 +712,18 @@ Each area is labelled working, verified, incomplete or untested. The written pla
 
 | Area | Status | Notes |
 |---|---|---|
-| Authentication | Untested | Implementation and verification evidence pending. |
+| Authentication | Backend verified | Login, session, logout and browser transport evidence in [issue #8 verification](#issue-8-authentication-verification). UI pending. |
 | Request and decision workflow | Untested | Implementation and verification evidence pending. |
-| Access rules | Untested | Implementation and verification evidence pending. |
+| Access rules | Partially verified | Employee/Manager policies exercised in the test host; real leave routes and ownership pending. |
 | Frontend screens | Untested | Implementation and verification evidence pending. |
 | Docker Compose startup | Verified locally | All three services started from a clean checkout using alternate loopback ports. |
 | Migrations and sample data | Verified locally | Core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
 
 ### Known limitations
 
-- Authentication, CSRF middleware, and the request/decision API are not implemented. The database supports core request records and decision metadata, but role enforcement, overlap checks and transactional state transitions belong to the future API services. Optional balance and holiday tables/seeds were not added; verified holiday dates and the statutory source remain pending. See [scope boundaries](#scope-boundaries-and-open-decisions).
+- The request/decision API is not implemented. Ownership, overlap checks and transactional state transitions belong to future API services. Optional balance and holiday tables/seeds were not added; verified holiday dates and the statutory source remain pending. See [scope boundaries](#scope-boundaries-and-open-decisions).
+- The self-issued JWT is an assessment choice ([K3.1](#k3-1)); Microsoft [recommends standards-based OAuth/OIDC](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) for production. The local HTTP exception and shared demo password are not for production; login throttling and stronger account protections are deferred ([K3.2](#k3-2), [K3.9](#k3-9)).
+- Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). The current-user check rejects role drift, but other endpoints may still accept an old signed role until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
 - The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
 - General manager decision history is Should-have; employee-specific history and email notifications are deferred ideas. See [future ideas](#future-ideas).
 - Record actual implementation gaps, test failures and user impact here during delivery.
@@ -724,6 +784,7 @@ Record approximate actual hours from the clock-in/clock-out log, including learn
 | Tool | What it contributed | How I checked it |
 |---|---|---|
 | ChatGPT | Requirements consolidation, planning alternatives, decision log and documentation updates. | Candidate confirmed D12–D36; internal Markdown links and table structure checked during consolidation. Candidate review of the final files and all application verification remain pending. |
+| Codex + Microsoft Learn MCP | Drafted and implemented #8 with candidate-approved refinements; verified ASP.NET Core 10 cookie, JWT, CORS, authorization and test-host APIs against official docs. | Reviewed diffs, ran locked builds, real PostgreSQL tests, Compose/API checks and direct browser verification. Candidate review and leave workflow QA remain pending. |
 
 ---
 
@@ -1070,7 +1131,7 @@ DTOs are separate from EF entities. The following are illustrative contracts, no
 - Confirmed service separation ([D42](#d42)–[D45](#d45)): keep a single request service for both roles and a small pure calculator; use a separate balance helper only when balances are delivered. The balance helper never owns a second transaction.
 - Authenticated identity comes from validated JWT claims; Next.js remains a presentation-only frontend; the browser calls ASP.NET Core directly. See the approved cookie and CSRF flow in [13.4](#134-data-flow-diagram). Authentication middleware, exception handling and logging remain cross-cutting rather than business entities.
 
-**Implementation boundary:** the controller split, shared request service, pure calculator, conditional balance helper and direct EF Core access are confirmed. Exact DTO names, endpoint routes, method signatures and dependency registration are implementation details. No code, builds, diagram rendering or application tests have been executed for this design.
+**Implementation boundary:** the controller split, shared request service, pure calculator, conditional balance helper and direct EF Core access are confirmed. The authentication classes and DTOs are delivered as described in the [API setup](#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The leave services remain design-only.
 
 ### 13.4 Data flow diagram
 
@@ -1186,7 +1247,7 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 
 #### DFD implementation and verification gate
 
-The candidate approved [D46](#d46)–[D49](#d49). Before marking the design implemented, verify the direct credentialed browser journey, CORS preflight and exact origin policy, unsafe login/logout and authenticated mutation rejection for untrusted/missing/null Origin or missing/wrong custom header, cookie flags and expiry, token non-disclosure, direct API access using a cookie jar, no caching of private data, and loopback-only service exposure. Check [QA26](#qa26), [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45). All QA results remain untested; no application or Mermaid rendering tests have been executed.
+The candidate approved [D46](#d46)–[D49](#d49). [Issue #8 verification](#issue-8-authentication-verification) records the checks for authentication, CORS, CSRF, browser transport, and loopback exposure. Full frontend and actual leave-mutation checks remain pending under [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
 
 ### 13.5 Design deliverables
 
