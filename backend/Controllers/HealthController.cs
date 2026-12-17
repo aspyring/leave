@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 
 namespace Leave.Api.Controllers;
 
 [ApiController]
+[AllowAnonymous]
 [Route("api/health")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class HealthController(NpgsqlDataSource database) : ControllerBase

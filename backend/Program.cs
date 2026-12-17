@@ -1,19 +1,40 @@
+using Leave.Api;
+using Leave.Api.Auth;
 using Leave.Api.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
-var frontendOrigin = builder.Configuration["FrontendOrigin"] ?? "http://localhost:3000";
-
-builder.Services.AddControllers();
-builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
-    .WithOrigins(frontendOrigin)
-    .WithMethods("GET")
-    .AllowCredentials()));
+builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.JwtBearer", LogLevel.None)
+    .AddFilter("Microsoft.AspNetCore.Mvc.Formatters", LogLevel.None)
+    .AddFilter("Microsoft.EntityFrameworkCore.Database", LogLevel.None)
+    .AddFilter("Microsoft.EntityFrameworkCore.Query", LogLevel.None)
+    .AddFilter("Npgsql", LogLevel.None);
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
+builder.Services.AddControllers().AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.AddLeaveJwt();
+builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
+builder.Services.AddSingleton<DummyPasswordHash>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser().Build())
+    .AddPolicy(LeavePolicies.Employee, policy => policy.RequireRole(LeavePolicies.Employee))
+    .AddPolicy(LeavePolicies.Manager, policy => policy.RequireRole(LeavePolicies.Manager));
+builder.Services.AddSingleton<BrowserSecurity>();
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>().Configure<BrowserSecurity>((options, security) => security.ConfigureCors(options));
 
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder
 {
     Host = builder.Configuration["Database:Host"] ?? "localhost",
+    Port = builder.Configuration.GetValue("Database:Port", 5432),
     Database = builder.Configuration["Database:Name"] ?? "leave",
     Username = builder.Configuration["Database:Username"] ?? "leave",
     Password = builder.Configuration["Database:Password"],
@@ -23,9 +44,12 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionS
 builder.Services.AddDbContext<AppDbContext>((services, options) =>
     options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>())
         .UseSeeding((context, _) =>
-            DatabaseSeed.Seed((AppDbContext)context, builder.Configuration["Database:DemoPassword"])));
+            DatabaseSeed.Seed((AppDbContext)context, builder.Environment.IsEnvironment(BrowserSecurity.LocalEnvironment)
+                ? builder.Configuration["Database:DemoPassword"] : null)));
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<SymmetricSecurityKey>();
+var browserSecurity = app.Services.GetRequiredService<BrowserSecurity>();
 
 // Use the same synchronous migration path as the EF CLI. EF holds its migration lock
 // while running the seed callback, including when the schema is already up to date.
@@ -38,12 +62,33 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception exception)
     {
-        app.Logger.LogError(exception, "Database migrations or seed failed; API startup aborted");
-        throw;
+        app.Logger.LogError("Database migrations or seed failed ({ExceptionType}); API startup aborted",
+            exception.GetType().Name);
+        throw new InvalidOperationException("Unable to initialize the database. Verify the database settings and availability.");
     }
 }
 
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        });
+    }
+    await next(context);
+});
+app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
+app.UseStatusCodePages();
+app.UseRouting();
 app.UseCors();
+app.Use((context, next) => browserSecurity.CheckRequestAsync(context, next, app.Logger));
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+public partial class Program;
