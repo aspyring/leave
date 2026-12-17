@@ -13,7 +13,7 @@ A leave-management app where an employee requests time off, a manager approves o
 | Initial plan snapshot | TODO (link to dated evidence, see [section 8](#8-task-tracking-and-evidence)) |
 | Pull request | TODO |
 | Submitted | TODO |
-| Planning status | Written planning and system design complete (D1–D49 confirmed); local infrastructure implemented and verified; application features pending. |
+| Planning status | Written planning and system design complete (D1–D49 confirmed); local infrastructure and core persistence verified; authentication and leave workflows pending. |
 
 ## Contents
 
@@ -54,7 +54,7 @@ The application is intended for employees who need to request time off and manag
 
 ## 2. Setup guide
 
-This setup covers the infrastructure for [issue #6](https://github.com/aspyring/leave/issues/6). It starts the frontend, API and PostgreSQL. Authentication, seed accounts, migrations and leave workflows are not implemented yet.
+This setup starts the frontend, API and PostgreSQL ([issue #6](https://github.com/aspyring/leave/issues/6)) and initializes the core leave database ([issue #7](https://github.com/aspyring/leave/issues/7)). Authentication and leave workflows are not implemented yet.
 
 ### Prerequisites
 
@@ -74,6 +74,7 @@ Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup.
 |---|---|
 | `POSTGRES_DB`, `POSTGRES_USER` | Name and user for the local PostgreSQL database (both default to `leave`). |
 | `POSTGRES_PASSWORD` | Required local database password, supplied to PostgreSQL and the API, never the frontend. |
+| `DEMO_ACCOUNT_PASSWORD` | Optional local-only password for **new** demo accounts. Omit for the public demo default below, or set to an empty value to skip creating demo accounts. Neither option changes an existing account. |
 | `FRONTEND_ORIGIN` | Exact browser origin the API allows through credentialed CORS. Defaults to `http://localhost:3000`; omit the trailing slash. |
 | `NEXT_PUBLIC_API_BASE_URL` | Browser-facing API origin. Defaults to `http://localhost:8080`. Next.js embeds it at build time; rebuild the frontend after changing it. |
 
@@ -93,7 +94,21 @@ docker compose ps
 | ASP.NET Core API | [http://localhost:8080/api/health](http://localhost:8080/api/health) for API liveness, or [http://localhost:8080/api/health/database](http://localhost:8080/api/health/database) for the database round trip. Both return `{"status":"ok"}` when available; the database endpoint returns HTTP 503 when it cannot connect. |
 | PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
 
-The frontend and API bind to host loopback only. Next.js serves the page; the browser makes the credentialed request directly to ASP.NET Core, which runs a read-only `SELECT 1` against PostgreSQL. There is no Next.js proxy or application data setup.
+The frontend and API bind to host loopback only. Next.js serves the page; the browser calls ASP.NET Core directly, which runs a read-only `SELECT 1` for the database health endpoint. There is no Next.js proxy.
+
+The API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. If an endpoint is briefly unavailable just after Compose reports the containers running, check `docker compose logs backend` for **Database migrations and seed completed**. A migration or seed failure stops API startup rather than serving against an incomplete schema.
+
+### Seeded test users
+
+Compose defaults to the public password `LeaveDemo-Local-2026!` for these synthetic local accounts. The database stores only ASP.NET Core Identity password hashes. Sign-in is not available yet.
+
+| Role | Email |
+|---|---|
+| Employee 1 | `employee1@example.test` |
+| Employee 2 | `employee2@example.test` |
+| Manager | `manager@example.test` |
+
+The seed also adds the `Annual` and `Sick` leave types. It does not create requests. Run `docker compose restart backend` to rerun the seed without resetting data. Existing users and leave types are matched by email and type code; no rows are overwritten. To apply a changed environment value, recreate the backend with `docker compose up -d backend`; a new password only applies to accounts created after the change.
 
 ### Stop and reset
 
@@ -111,6 +126,8 @@ Host build checks, using the SDK in [global.json](./global.json) and Node.js 24.
 ```powershell
 dotnet restore backend/Leave.Api.csproj --locked-mode
 dotnet build backend/Leave.Api.csproj --no-restore
+dotnet tool restore
+dotnet tool run dotnet-ef migrations has-pending-model-changes --project backend/Leave.Api.csproj
 cd frontend
 npm ci
 npm run lint -- --max-warnings 0
@@ -122,7 +139,7 @@ API integration tests are deferred until there is application behaviour to test 
 
 ### Infrastructure verification
 
-Verified on 2026-12-18 from the working tree on `main` (base `eae992e`). A fresh clone cannot yet include these uncommitted changes; full clean-checkout verification remains open.
+Initial infrastructure verification was performed on 2026-12-18 from the working tree on `main` (base `eae992e`). See the separate clean-checkout results below for the later persistence implementation.
 
 | Check | Observed result |
 |---|---|
@@ -131,44 +148,14 @@ Verified on 2026-12-18 from the working tree on `main` (base `eae992e`). A fresh
 | Connectivity ([QA42](#qa42), infrastructure subset) | Browser health check reached the API directly. A request with the configured origin received credentialed CORS headers; a different localhost port did not. With PostgreSQL stopped, API liveness stayed at HTTP 200 and the database probe returned HTTP 503. After restart the probe returned HTTP 200. |
 | Persistence ([QA9](#qa9), infrastructure subset) | Wrote a disposable PostgreSQL marker row, ran `docker compose down` and `docker compose up -d --wait --wait-timeout 120`, read the same marker, then removed the probe table. No leave data was tested. |
 
----|---|
-| Frontend | Planned: `http://localhost:3000` (loopback only; confirm port during initialisation) |
-| Backend API | Planned: `http://localhost:8080` (loopback only; confirm port during initialisation) |
-| PostgreSQL | Compose network only; no published host port |
-
-Use the same hostname and scheme for both browser-facing URLs. The ports above are proposed defaults, not verified setup instructions. Configure the frontend API base URL and the API trusted frontend origin consistently; see [D46](#d46)–[D49](#d49).
-
-### Seeded test users
-
-Synthetic accounts for assessment only.
-
-| Role | Username / email | Password |
-|---|---|---|
-| Employee 1 | TODO | TODO |
-| Employee 2 | TODO | TODO |
-| Manager | TODO | TODO |
-
-### Stop and reset
-
-```bash
-docker compose down       # stops containers, keeps data
-docker compose down -v    # destructive: deletes the database volume
-```
-
-TODO: any other reset or reseed command.
-
-### Tests
-
-Planned automated API integration tests: xUnit, `WebApplicationFactory` and PostgreSQL Testcontainers ([D33](#d33)). TODO: document the exact test command and Docker prerequisites once the test project exists. Manual QA remains mandatory; see [3.7](#37-verification-plan) and [section 9](#9-qa-record).
-
 ### Clean-checkout verification
 
 | Item | Result |
 |---|---|
-| Date verified | TODO |
-| Commands run on a fresh clone | TODO |
-| What worked | TODO |
-| What was not verified | TODO |
+| Date and revision | 2026-12-18, local clone of `f2441cb` |
+| Commands run | Copied the example environment, set a disposable database password, ran `docker compose config --quiet` and `docker compose up -d --build --wait --wait-timeout 120`. Used a separate project with loopback ports 23000/28080 to avoid the running development stack. |
+| What worked | Both images built; frontend HTTP, API liveness, database health and matching CORS origin worked. PostgreSQL had no published port. The empty volume acquired one migration, two employees, one manager and two leave types. |
+| What was not verified | A fresh clone using the default host ports, sign-in and end-to-end leave workflows. |
 
 ---
 
@@ -560,7 +547,7 @@ Commits are made incrementally. History: TODO (link to the commit list).
 
 ## 9. QA record
 
-All scenarios below are planned and remain unexecuted. Use the [requirements](#39-requirements) for acceptance criteria and the [verification plan](#37-verification-plan) for the test approach. Execute applicable checks incrementally, then repeat the core workflow and affected scenarios in a final regression pass. Record the tested commit, environment, date, observed results and evidence.
+Use the [requirements](#39-requirements) for acceptance criteria and the [verification plan](#37-verification-plan) for the test approach. Execute applicable checks incrementally, then repeat the core workflow and affected scenarios in a final regression pass. Record the tested commit, environment, date, observed results and evidence.
 
 **Result definitions:** Pass = observed behaviour matches the expected result; Fail = observed behaviour differs; Not tested = not executed. If a feature is deferred, retain Not tested for its unexecuted scenarios, state why in Actual result and link the scope decision in [3.8](#38-changes-to-the-plan). For a mixed mandatory/optional scenario, record individual sub-check results and explicitly identify unexecuted optional checks; never imply that a deferred check passed. Manual QA is mandatory even if the automated suite passes.
 
@@ -576,7 +563,7 @@ All scenarios below are planned and remain unexecuted. Use the [requirements](#3
 | <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | | Not tested | |
 | <a id="qa7"></a>QA7 | Invalid input (end before start, missing fields) | Submit missing fields and an end date before the start date. | Rejected with a clear message in the UI and an error from the API | | Not tested | |
 | <a id="qa8"></a>QA8 | Decide a request that is already decided | Attempt a second decision on an approved or rejected request. | Blocked; status unchanged | | Not tested | |
-| <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | | Not tested | |
+| <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | Seeded users and a directly inserted rejected request, including its decision fields, were unchanged. The API write path is not implemented. | Pass (database only) | [Issue #7 database verification](#issue-7-database-verification) |
 | <a id="qa10"></a>QA10 | Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies. | Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | | Not tested | |
 | <a id="qa11"></a>QA11 | Manager submits leave | Call the employee submission endpoint with a manager session cookie and valid CSRF Origin/header. | Access is denied; no request is stored. | | Not tested | |
 | <a id="qa12"></a>QA12 | Manager queue and history | Create requests as both employees; review as manager; decide one. | Both pending requests are visible; the decided request leaves the queue and, if history is delivered, appears there. | | Not tested | |
@@ -593,8 +580,8 @@ All scenarios below are planned and remain unexecuted. Use the [requirements](#3
 | <a id="qa23"></a>QA23 | Pending edits | Edit own pending request dates/type; attempt edit of another owner or terminal request. | Only valid owner edits succeed; any reservation is adjusted correctly. | | Not tested | |
 | <a id="qa24"></a>QA24 | Invalid or stale edit | Submit an invalid edit; if editing is delivered, race an edit against a decision using stale request details. | Invalid changes are atomic; a stale decision returns HTTP 409, leaves the request unchanged and prompts a fresh review. | | Not tested | |
 | <a id="qa25"></a>QA25 | Half days | Submit AM and PM on one working date; duplicate AM; overlap a full day; try a multi-date or non-working-day half day. | Valid halves count as 0.5; invalid combinations are blocked. | | Not tested | |
-| <a id="qa26"></a>QA26 | Clean checkout | Clone into a new directory and follow setup instructions exactly; inspect Compose port bindings and database exposure. | All services start; migrations, seed accounts and documented URLs work; only frontend/API loopback ports are published and PostgreSQL has no host port. | | Not tested | |
-| <a id="qa27"></a>QA27 | Repeatable seed | Restart or rerun the documented non-destructive seed process. | No duplicate accounts or overwritten existing requests/balances. | | Not tested | |
+| <a id="qa26"></a>QA26 | Clean checkout | Clone into a new directory and follow setup instructions exactly; inspect Compose port bindings and database exposure. | All services start; migrations, seed accounts and documented URLs work; only frontend/API loopback ports are published and PostgreSQL has no host port. | Clean clone started and seeded with alternate loopback ports; default ports and sign-in were not exercised in that clone. | Partial | [Clean-checkout verification](#clean-checkout-verification) |
+| <a id="qa27"></a>QA27 | Repeatable seed | Restart or rerun the documented non-destructive seed process. | No duplicate accounts or overwritten existing requests/balances. | Account IDs and hashes, changed account/type names, and a stored decision were unchanged after Compose down/up; balances are not implemented. | Pass (current schema) | [Issue #7 database verification](#issue-7-database-verification) |
 | <a id="qa28"></a>QA28 | Credential and configuration review | Inspect password persistence, example configuration and tracked files. | Passwords are hashed; no real credentials or secrets are tracked. | | Not tested | |
 | <a id="qa29"></a>QA29 | Concurrent decisions | Send competing approval and rejection calls for one pending request. | Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | | Not tested | |
 | <a id="qa30"></a>QA30 | Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure. | Controls remain accessible and feedback explains the state and next action. | | Not tested | |
@@ -615,6 +602,17 @@ All scenarios below are planned and remain unexecuted. Use the [requirements](#3
 | <a id="qa45"></a>QA45 | Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events. | Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | | Not tested | |
 | <a id="qa46"></a>QA46 | Role-specific navigation and focused views | Sign in as both roles; inspect default dashboard and links; visit the other role's protected route; check optional screens only when delivered. | Each role lands on its permitted dashboard with shared layout and relevant actions; forbidden routes cannot reveal protected data; optional screens match delivered scope. | | Not tested | |
 | <a id="qa47"></a>QA47 | Action feedback and confirmation | Exercise valid and invalid submission, edit if delivered, approve, reject and cancel; dismiss then confirm each terminal dialog; simulate slow response, API failure, stale version and session expiry. | Field errors and persistent failures are actionable; success toast and refreshed data match persistence; pending mutation controls prevent duplicate clicks; dismissing confirmations causes no mutation; conflict prompts review again; expiry explains reauthentication. | | Not tested | |
+
+### Issue #7 database verification
+
+Verified locally on PostgreSQL 18.7 using an isolated Compose project and alternate loopback ports. These checks cover the database part of [NFR-01](#nfr-01)–[NFR-03](#nfr-03), [D23](#d23), and [D37](#d37)–[D39](#d39). They do not verify leave workflows or sign-in.
+
+| Check | Result |
+|---|---|
+| Locked backend restore/build and EF model drift | Build passed without warnings; `migrations has-pending-model-changes` found no drift. |
+| Schema integrity | Applied and replayed the idempotent migration script with `psql`. A rolled-back SQL fixture verified the version default, valid half-day and rejected records, and rejection of invalid dates/duration, inconsistent decision fields, invalid versions, duplicate emails, unknown types and referenced-manager deletion. |
+| Startup ([QA26](#qa26), persistence subset) | Both Compose images built and both fresh-volume runs seeded successfully, including the [clean checkout](#clean-checkout-verification). |
+| Non-destructive rerun ([QA9](#qa9), [QA27](#qa27)) | Inserted one rejected fixture via SQL, changed an existing account name and type label, and ran `docker compose down` then `docker compose up -d --wait --wait-timeout 120` without deleting volumes. Compared all user, type, request and migration history rows before and after; they were unchanged, including decision metadata and password hashes. |
 
 ---
 
@@ -637,12 +635,12 @@ Each area is labelled working, verified, incomplete or untested. The written pla
 | Request and decision workflow | Untested | Implementation and verification evidence pending. |
 | Access rules | Untested | Implementation and verification evidence pending. |
 | Frontend screens | Untested | Implementation and verification evidence pending. |
-| Docker Compose startup | Verified locally | All three services started; direct connectivity and a PostgreSQL persistence marker passed. Full clean-checkout verification is pending. |
-| Migrations and sample data | Untested | Implementation and verification evidence pending. |
+| Docker Compose startup | Verified locally | All three services started from a clean checkout using alternate loopback ports. |
+| Migrations and sample data | Verified locally | Core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
 
 ### Known limitations
 
-- The security design is confirmed; authentication and CSRF middleware, synthetic accounts, verified holiday dates and the statutory source remain pending. See [scope boundaries](#scope-boundaries-and-open-decisions).
+- Authentication, CSRF middleware, and the request/decision API are not implemented. The database supports core request records and decision metadata, but role enforcement, overlap checks and transactional state transitions belong to the future API services. Optional balance and holiday tables/seeds were not added; verified holiday dates and the statutory source remain pending. See [scope boundaries](#scope-boundaries-and-open-decisions).
 - The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
 - General manager decision history is Should-have; employee-specific history and email notifications are deferred ideas. See [future ideas](#future-ideas).
 - Record actual implementation gaps, test failures and user impact here during delivery.
