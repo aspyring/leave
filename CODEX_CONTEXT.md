@@ -86,7 +86,7 @@ Ask the candidate before locking in decisions that materially affect security or
 - Implement and verify the [confirmed data flow transport, cookie configuration and CSRF mechanism](README.md#134-data-flow-diagram); D15–D17 and D46–D49 are confirmed. Exact API routes, configuration keys and port values remain implementation details.
 - Verify and pin exact compatible patch versions and Docker image tags at initialisation; major versions are confirmed in D24.
 - Authoritative source and verified dates for 2026 and 2027 for the seeded Mauritius holiday list.
-- Final seeded synthetic emails and passwords. Never use real credentials.
+- Demo emails and the local-only password configuration are documented in [Seeded test users](README.md#seeded-test-users). Authentication is still pending. Never use real credentials.
 
 ## 4. Product roles and access model
 
