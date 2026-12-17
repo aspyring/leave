@@ -265,6 +265,24 @@ Risk ratings are qualitative planning estimates (not measured probabilities). De
 | K10 | Documentation diverges from implementation | Medium | High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). |
 | K11 | AI-generated code is poorly understood | Medium | High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). |
 
+#### K3 — Authentication and authorization
+
+These sub-risks track [issue #8](https://github.com/aspyring/leave/issues/8). Likelihood/impact refer to the assessment environment. Role policies support R1 and R8; R15 ownership still requires endpoint-level checks in issue #9.
+
+| ID | Risk | Likelihood/impact | Mitigation and residual risk | Traceability | Status |
+|---|---|---|---|---|---|
+| <a id="k3-1"></a>K3.1 | Self-issued JWTs | Low/High | Keep local assessment design; production should use OAuth/OIDC. Accepted assessment trade-off. | [D11](#d11), [D17](#d17); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Proposed |
+| <a id="k3-2"></a>K3.2 | Insecure HTTP or unusable local cookies | Medium/High | Secure by default; explicit loopback-only HTTP exception. Local HTTP is not production-safe. | [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34) | Proposed |
+| <a id="k3-3"></a>K3.3 | Bearer-header fallback | Medium/High | Read only the cookie; test header-only requests. No alternate credential transport. | [D46](#d46), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Proposed |
+| <a id="k3-4"></a>K3.4 | Expired JWT accepted within clock skew | Medium/High | Enforce UTC expiry with no grace; test exact boundary. Hosts still need synchronized clocks. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA34](#qa34) | Proposed |
+| <a id="k3-5"></a>K3.5 | CSRF and authentication error precedence | Medium/High | Check Origin/header before authentication; reject without mutation. This does not defend against trusted-origin XSS. | [D46](#d46), [D48](#d48); [FR-01](#fr-01), [NFR-04](#nfr-04), [NFR-12](#nfr-12); [QA35](#qa35), [QA45](#qa45) | Proposed |
+| <a id="k3-6"></a>K3.6 | Copied token remains usable after logout | Low/High | Delete the matching cookie and bound lifetime. Replay until expiry is accepted under D16. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Proposed |
+| <a id="k3-7"></a>K3.7 | Stale role claims | Low/High | Compare current-user role with database role on bootstrap. Other endpoints can still trust stale claims until expiry. | [D11](#d11), [D16](#d16), [D42](#d42); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA4](#qa4), [QA34](#qa34) | Proposed |
+| <a id="k3-8"></a>K3.8 | Cookies shared across ports on a host | Medium/Medium | Use consistent hostname/scheme, `/api` path and loopback-only bindings. Path and port do not isolate cookies. | [D46](#d46), [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34), [QA35](#qa35) | Proposed |
+| <a id="k3-9"></a>K3.9 | Public demo credentials and repeated guesses | Medium/High | Local synthetic users only; generic failures. Production must not reuse seeded demo accounts; throttling deferred. | [D17](#d17), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Proposed |
+
+Related delivery controls: K1 limits #8 to backend auth; K2 covers reviewer key setup and Compose startup; K8 favours framework primitives; K9 pairs changes with incremental tests; K10 reconciles contracts and evidence here; K11 records AI contributions and interview rationale.
+
 ### 3.7 Verification plan
 
 Manual QA is mandatory; automated API testing is a Should-have supplement, not a replacement. Follow [D33](#d33), [D34](#d34) and the [QA record](#9-qa-record). Test incrementally as each capability is integrated, then run a final regression pass on the delivered scope. Use synthetic data, record the commit and environment, and verify persisted state rather than relying only on the UI.
