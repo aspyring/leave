@@ -64,9 +64,18 @@ internal static class JwtAuthentication
                             context.Fail("Invalid account claims.");
                         }
                         return Task.CompletedTask;
-                    }
+                    },
+                    OnChallenge = context => LogRejectionAsync(context.HttpContext, "Authentication required"),
+                    OnForbidden = context => LogRejectionAsync(context.HttpContext, "Role authorization rejected")
                 };
             });
+    }
+
+    private static Task LogRejectionAsync(HttpContext context, string outcome)
+    {
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Leave.Api.Security");
+        logger.LogInformation("{Outcome} ({TraceId})", outcome, context.TraceIdentifier);
+        return Task.CompletedTask;
     }
 
     public static bool TryGetUserId(ClaimsPrincipal? principal, out long userId) =>

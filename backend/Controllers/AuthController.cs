@@ -9,7 +9,8 @@ namespace Leave.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/auth")]
-public sealed class AuthController(AuthService auth, JwtTokenService tokens, BrowserSecurity browser) : ControllerBase
+public sealed class AuthController(AuthService auth, JwtTokenService tokens, BrowserSecurity browser,
+    ILogger<AuthController> logger) : ControllerBase
 {
     [HttpPost("login")]
     [AllowAnonymous]
@@ -25,11 +26,13 @@ public sealed class AuthController(AuthService auth, JwtTokenService tokens, Bro
         var user = await auth.AuthenticateAsync(email, request.Password, cancellationToken);
         if (user is null)
         {
+            logger.LogWarning("Sign-in rejected ({TraceId})", HttpContext.TraceIdentifier);
             return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid email or password.");
         }
 
         var (value, expires) = tokens.Issue(user);
         Response.Cookies.Append(JwtTokenService.CookieName, value, browser.CookieOptions(Request.IsHttps, expires));
+        logger.LogInformation("Sign-in succeeded ({TraceId})", HttpContext.TraceIdentifier);
         return new CurrentUserResponse(user.Id, user.DisplayName, user.Email, user.Role.ToString());
     }
 
@@ -49,6 +52,7 @@ public sealed class AuthController(AuthService auth, JwtTokenService tokens, Bro
     public IActionResult LogOut()
     {
         Response.Cookies.Delete(JwtTokenService.CookieName, browser.CookieOptions(Request.IsHttps));
+        logger.LogInformation("Signed out ({TraceId})", HttpContext.TraceIdentifier);
         return NoContent();
     }
 }

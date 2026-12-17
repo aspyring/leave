@@ -1,5 +1,7 @@
+using Leave.Api;
 using Leave.Api.Auth;
 using Leave.Api.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.IdentityModel.Tokens;
@@ -7,13 +9,21 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddControllers();
+builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.JwtBearer", LogLevel.None)
+    .AddFilter("Microsoft.AspNetCore.Mvc.Formatters", LogLevel.None)
+    .AddFilter("Microsoft.EntityFrameworkCore.Database", LogLevel.None)
+    .AddFilter("Microsoft.EntityFrameworkCore.Query", LogLevel.None)
+    .AddFilter("Npgsql", LogLevel.None);
+builder.Services.AddControllers().AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddLeaveJwt();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<DummyPasswordHash>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddAuthorizationBuilder()
-    .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser().Build())
     .AddPolicy(LeavePolicies.Employee, policy => policy.RequireRole(LeavePolicies.Employee))
     .AddPolicy(LeavePolicies.Manager, policy => policy.RequireRole(LeavePolicies.Manager));
@@ -52,20 +62,27 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception exception)
     {
-        app.Logger.LogError(exception, "Database migrations or seed failed; API startup aborted");
-        throw;
+        app.Logger.LogError("Database migrations or seed failed ({ExceptionType}); API startup aborted",
+            exception.GetType().Name);
+        throw new InvalidOperationException("Unable to initialize the database. Verify the database settings and availability.");
     }
 }
 
-app.UseRouting();
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api"))
     {
-        context.Response.Headers.CacheControl = "no-store";
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        });
     }
     await next(context);
 });
+app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
+app.UseStatusCodePages();
+app.UseRouting();
 app.UseCors();
 app.Use((context, next) => browserSecurity.CheckRequestAsync(context, next, app.Logger));
 app.UseAuthentication();
