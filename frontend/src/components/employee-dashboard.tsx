@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, CalendarDays, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { LeaveForm } from "@/components/leave-form";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -130,26 +131,36 @@ function focusHeading(node: HTMLHeadingElement | null) {
 }
 
 export function EmployeeDashboard() {
-  const [id, setId] = useState<number | null>(null);
+  const [id, setId] = useState<number | "new" | null>(null);
   const [revision, setRevision] = useState(0);
 
   return (
     <section className="space-y-5 border-t pt-6">
-      {id !== null && (
-        <Button variant="outline" onClick={() => setId(null)}>
-          <ArrowLeft aria-hidden /> My requests
-        </Button>
-      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 key={id} tabIndex={-1} ref={focusHeading}
           className="text-2xl font-semibold tracking-tight outline-none">
-          {id === null ? "My requests" : `Request #${id}`}
+          {id === null ? "My requests" : id === "new" ? "New request" : `Request #${id}`}
         </h2>
-        <Button variant="ghost" onClick={() => setRevision(value => value + 1)}>
-          <RefreshCw aria-hidden /> Refresh
-        </Button>
+        {id !== "new" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" onClick={() => setRevision(value => value + 1)}>
+              <RefreshCw aria-hidden /> Refresh
+            </Button>
+            {id === null ? (
+              <Button className="h-11 bg-teal-900 px-4 hover:bg-teal-950" onClick={() => setId("new")}>
+                <Plus aria-hidden /> New request
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={() => setId(null)}>
+                <ArrowLeft aria-hidden /> My requests
+              </Button>
+            )}
+          </div>
+        )}
       </div>
-      <SavedRequests key={`${id}:${revision}`} id={id} open={setId} />
+      {id === "new"
+        ? <LeaveForm back={() => setId(null)} />
+        : <SavedRequests key={`${id}:${revision}`} id={id} open={setId} />}
     </section>
   );
 }
