@@ -26,10 +26,8 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new CreationResult.MissingEmployee();
         }
 
-        // PostgreSQL stores timestamps to microsecond precision. Return the same values as a later read.
-        var utcNow = clock.GetUtcNow().UtcDateTime;
-        var timestamp = utcNow.AddTicks(-(utcNow.Ticks % TimeSpan.TicksPerMicrosecond));
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, BusinessTimeZone));
+        var timestamp = UtcTimestamp();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(timestamp, BusinessTimeZone));
 
         if (!await database.LeaveTypes.AnyAsync(type => type.Code == leaveTypeCode, cancellationToken))
         {
@@ -93,6 +91,13 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         return new CreationResult.Created(LeaveRequestResponse.From(request));
     }
 
+    private DateTime UtcTimestamp()
+    {
+        // Match PostgreSQL microsecond precision so a later read returns the same value.
+        var now = clock.GetUtcNow().UtcDateTime;
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
     // Every leave writer must take this row lock inside its transaction before reading mutable leave state.
     private async Task<bool> LockEmployeeAsync(long employeeId, CancellationToken cancellationToken)
     {
@@ -122,6 +127,87 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
 
     internal Task<ManagerLeaveRequestResponse?> GetForManagerAsync(long id, CancellationToken cancellationToken) =>
         ForReview(id).SingleOrDefaultAsync(cancellationToken);
+
+    internal enum Decision { Approve, Reject }
+
+    internal abstract record DecisionResult
+    {
+        internal sealed record Decided(LeaveRequestResponse Request) : DecisionResult;
+        internal sealed record InvalidReason : DecisionResult;
+        internal sealed record InvalidManager : DecisionResult;
+        internal sealed record NotFound : DecisionResult;
+        internal sealed record Conflict : DecisionResult;
+    }
+
+    internal async Task<DecisionResult> DecideAsync(long managerId, long id, int reviewedVersion,
+        Decision decision, string? reason, CancellationToken cancellationToken)
+    {
+        if (decision == Decision.Reject && (string.IsNullOrWhiteSpace(reason) || reason.Contains('\0')))
+        {
+            return new DecisionResult.InvalidReason();
+        }
+
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, cancellationToken);
+
+        // Discover only the lock target. Do not track a request or use a pre-lock status/version.
+        var owner = await database.LeaveRequests.Where(row => row.Id == id)
+            .Select(row => (long?)row.EmployeeId).SingleOrDefaultAsync(cancellationToken);
+        if (owner is null)
+        {
+            return await IsCurrentManagerAsync(managerId, cancellationToken)
+                ? new DecisionResult.NotFound() : new DecisionResult.InvalidManager();
+        }
+        if (!await LockEmployeeAsync(owner.Value, cancellationToken))
+        {
+            throw new InvalidOperationException("The request owner is not an active employee.");
+        }
+        if (!await IsCurrentManagerAsync(managerId, cancellationToken))
+        {
+            return new DecisionResult.InvalidManager();
+        }
+
+        // First tracked read in this request scope, in a new Read Committed statement after the wait.
+        var request = await database.LeaveRequests.SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        if (request is null)
+        {
+            return new DecisionResult.NotFound();
+        }
+        if (request.EmployeeId != owner || request.Status != LeaveStatus.Pending || request.Version != reviewedVersion)
+        {
+            return new DecisionResult.Conflict();
+        }
+
+        request.Status = decision switch
+        {
+            Decision.Approve => LeaveStatus.Approved,
+            Decision.Reject => LeaveStatus.Rejected,
+            _ => throw new ArgumentOutOfRangeException(nameof(decision))
+        };
+        request.RejectionReason = decision == Decision.Reject ? reason!.Trim() : null;
+        request.DecidedById = managerId;
+        request.UpdatedAt = UtcTimestamp();
+        request.DecidedAt = request.UpdatedAt;
+        request.Version = checked(request.Version + 1);
+
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException error) when (error.Entries.Count == 1 && error.Entries[0].Entity == request)
+        {
+            // A suppressed update can also affect zero rows. Only a real change is a decision conflict.
+            if (await database.LeaveRequests.AnyAsync(row => row.Id == id && row.Version == reviewedVersion
+                && row.Status == LeaveStatus.Pending && row.EmployeeId == owner, cancellationToken))
+            {
+                throw;
+            }
+            return new DecisionResult.Conflict();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new DecisionResult.Decided(LeaveRequestResponse.From(request));
+    }
 
     public async Task<IReadOnlyList<LeaveRequestResponse>> ListOwnAsync(long employeeId, CancellationToken cancellationToken)
     {
