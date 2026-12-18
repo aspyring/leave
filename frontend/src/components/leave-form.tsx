@@ -6,7 +6,8 @@ import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
-import { submitRequest, type LeaveInput } from "@/lib/employee";
+import { submitRequest } from "@/lib/employee";
+import type { LeaveInput } from "@/lib/leave";
 
 type Errors = Partial<Record<keyof LeaveInput, string>>;
 

@@ -6,7 +6,8 @@ import { LeaveForm } from "@/components/leave-form";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import { getRequest, listRequests, type LeaveRequest } from "@/lib/employee";
+import { getRequest, listRequests } from "@/lib/employee";
+import type { LeaveRequest } from "@/lib/leave";
 
 const statusStyles = {
   Pending: "bg-amber-100 text-amber-950",
