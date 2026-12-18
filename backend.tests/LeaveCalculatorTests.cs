@@ -10,11 +10,16 @@ public sealed class LeaveCalculatorTests
     [InlineData(1, 5, 5)]
     [InlineData(5, 8, 2)]
     [InlineData(6, 7, 0)]
+    [InlineData(5, 7, 1)]
     [InlineData(6, 8, 1)]
     [InlineData(5, 15, 7)]
     [InlineData(8, 5, 0)]
     public void CountsInclusiveWorkingDays(int start, int end, int expected) =>
         Assert.Equal(expected, LeaveCalculator.CountWorkingDays(new(2027, 2, start), new(2027, 2, end)));
+
+    [Fact]
+    public void CountsLeapTuesday() =>
+        Assert.Equal(3, LeaveCalculator.CountWorkingDays(new(2028, 2, 28), new(2028, 3, 1)));
 
     [Fact]
     public void ExtremeDatesDoNotOverflow()
