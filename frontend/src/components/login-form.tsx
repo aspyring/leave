@@ -48,7 +48,7 @@ export function LoginForm() {
           <label htmlFor="email" className="text-sm font-medium">Email address</label>
           <Input
             id="email" name="email" type="email" autoComplete="username"
-            placeholder="you@example.com" required disabled={pending}
+            placeholder="you@example.com" required readOnly={pending}
             aria-invalid={!!errors.email} aria-describedby={errors.email ? "email-error" : undefined}
             onChange={() => setErrors({ ...errors, email: undefined })}
             className="h-11 border-neutral-500 px-3"
@@ -60,7 +60,7 @@ export function LoginForm() {
           <div className="relative">
             <Input
               id="password" name="password" type={visible ? "text" : "password"}
-              autoComplete="current-password" required disabled={pending}
+              autoComplete="current-password" required readOnly={pending}
               aria-invalid={!!errors.password} aria-describedby={errors.password ? "password-error" : undefined}
               onChange={() => setErrors({ ...errors, password: undefined })}
               className="h-11 border-neutral-500 pr-12 pl-3"

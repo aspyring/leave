@@ -65,18 +65,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signedIn = session.status === "ready" && !!session.user;
   useEffect(() => {
     if (pending || (!checking && !signedIn)) return;
-    const controller = new AbortController();
-    const { signal } = controller;
+    let controller: AbortController | undefined;
 
     async function check() {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
       try {
         const user = await readSession(signal);
         if (signal.aborted) return;
-        if (!user) {
-          setError(null);
-          setToast("");
+        if (user) {
+          setSession({ status: "ready", user });
+          return;
         }
-        setSession(!user && signedIn ? expired : { status: "ready", user });
+        setError(null);
+        setToast("");
+        // A cold 401 cannot distinguish an expired cookie from a first visit.
+        const protectedPage = ["/employee", "/manager"].includes(window.location.pathname);
+        setSession(signedIn ? expired : {
+          status: "ready", user: null,
+          notice: protectedPage ? "Sign in to continue. Your session may have expired." : undefined,
+        });
       } catch (cause) {
         if (signal.aborted) return;
         setError(null);
@@ -87,7 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (checking) {
       void check();
-      return () => controller.abort();
+      return () => controller?.abort();
     }
 
     function checkVisible() {
@@ -96,7 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const timer = setInterval(checkVisible, 60_000);
     document.addEventListener("visibilitychange", checkVisible);
     return () => {
-      controller.abort();
+      controller?.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", checkVisible);
     };
