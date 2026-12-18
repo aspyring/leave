@@ -9,9 +9,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
+import type { LeaveRequest } from "@/lib/leave";
 import { decide, type Decision, type PendingRequest } from "@/lib/manager";
 
-export type ReviewResult = {
+export type ReviewResult = { saved: LeaveRequest; draft?: never } | {
   message: string;
   draft?: { id: number; version: number; reason: string };
 };
@@ -49,7 +50,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
       const saved = await decide(request, rejecting ? { action, reason } : { action });
       if (!popup.current) return;
       notify(`Request #${id} ${saved.status.toLowerCase()}.`);
-      finish();
+      finish({ saved });
     } catch (cause) {
       if (!popup.current) return;
       const status = cause instanceof ApiError ? cause.status : null;
