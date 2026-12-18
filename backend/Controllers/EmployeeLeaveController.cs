@@ -43,6 +43,34 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, ILogge
         }
     }
 
+    [HttpPost("{id:long}/cancel")]
+    public async Task<ActionResult<LeaveRequestResponse>> CancelRequest(long id, CancelLeaveRequest input,
+        CancellationToken cancellationToken)
+    {
+        if (!JwtAuthentication.TryGetUserId(User, out var employeeId))
+        {
+            return Challenge();
+        }
+
+        var result = await requests.CancelAsync(employeeId, id, input.ReviewedVersion!.Value, cancellationToken);
+        switch (result)
+        {
+            case LeaveRequestService.CancellationResult.Cancelled cancelled:
+                logger.LogInformation("Leave request {RequestId} cancelled ({TraceId})", id, HttpContext.TraceIdentifier);
+                return Ok(cancelled.Request);
+            case LeaveRequestService.CancellationResult.MissingEmployee:
+                return Challenge();
+            case LeaveRequestService.CancellationResult.NotFound:
+                return Problem(statusCode: StatusCodes.Status404NotFound);
+            case LeaveRequestService.CancellationResult.Conflict:
+                logger.LogInformation("Leave cancellation conflict for {RequestId} ({TraceId})", id, HttpContext.TraceIdentifier);
+                return Problem(statusCode: StatusCodes.Status409Conflict,
+                    title: "This request has changed or is no longer pending.");
+            default:
+                throw new InvalidOperationException("Unknown leave cancellation result.");
+        }
+    }
+
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<LeaveRequestResponse>>> ListOwnRequests(CancellationToken cancellationToken)
     {

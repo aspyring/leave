@@ -188,6 +188,60 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         request.DecidedById = managerId;
         request.UpdatedAt = UtcTimestamp();
         request.DecidedAt = request.UpdatedAt;
+        if (!await TrySaveTransitionAsync(request, reviewedVersion, cancellationToken))
+        {
+            return new DecisionResult.Conflict();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new DecisionResult.Decided(LeaveRequestResponse.From(request));
+    }
+
+    internal abstract record CancellationResult
+    {
+        internal sealed record Cancelled(LeaveRequestResponse Request) : CancellationResult;
+        internal sealed record MissingEmployee : CancellationResult;
+        internal sealed record NotFound : CancellationResult;
+        internal sealed record Conflict : CancellationResult;
+    }
+
+    internal async Task<CancellationResult> CancelAsync(long employeeId, long id, int reviewedVersion,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, cancellationToken);
+        if (!await LockEmployeeAsync(employeeId, cancellationToken))
+        {
+            return new CancellationResult.MissingEmployee();
+        }
+
+        // First tracked read in this scope, after waiting for any submission or manager decision.
+        var request = await database.LeaveRequests.SingleOrDefaultAsync(
+            row => row.EmployeeId == employeeId && row.Id == id, cancellationToken);
+        if (request is null)
+        {
+            return new CancellationResult.NotFound();
+        }
+        if (request.Status != LeaveStatus.Pending || request.Version != reviewedVersion)
+        {
+            return new CancellationResult.Conflict();
+        }
+
+        // Pending and Cancelled share the same null decision metadata.
+        request.Status = LeaveStatus.Cancelled;
+        request.UpdatedAt = UtcTimestamp();
+        if (!await TrySaveTransitionAsync(request, reviewedVersion, cancellationToken))
+        {
+            return new CancellationResult.Conflict();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new CancellationResult.Cancelled(LeaveRequestResponse.From(request));
+    }
+
+    private async Task<bool> TrySaveTransitionAsync(LeaveRequest request, int reviewedVersion,
+        CancellationToken cancellationToken)
+    {
         request.Version = checked(request.Version + 1);
 
         try
@@ -196,17 +250,15 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         }
         catch (DbUpdateConcurrencyException error) when (error.Entries.Count == 1 && error.Entries[0].Entity == request)
         {
-            // A suppressed update can also affect zero rows. Only a real change is a decision conflict.
-            if (await database.LeaveRequests.AnyAsync(row => row.Id == id && row.Version == reviewedVersion
-                && row.Status == LeaveStatus.Pending && row.EmployeeId == owner, cancellationToken))
+            // A suppressed update can also affect zero rows. Only a real change is a conflict.
+            if (await OwnRequests(request.EmployeeId).AnyAsync(row => row.Id == request.Id
+                && row.Version == reviewedVersion && row.Status == LeaveStatus.Pending, cancellationToken))
             {
                 throw;
             }
-            return new DecisionResult.Conflict();
+            return false;
         }
-
-        await transaction.CommitAsync(cancellationToken);
-        return new DecisionResult.Decided(LeaveRequestResponse.From(request));
+        return true;
     }
 
     public async Task<IReadOnlyList<LeaveRequestResponse>> ListOwnAsync(long employeeId, CancellationToken cancellationToken)
