@@ -13,7 +13,7 @@ A leave-management app where an employee requests time off, a manager approves o
 | Initial plan snapshot | TODO (link to dated evidence, see [section 8](#8-task-tracking-and-evidence)) |
 | Pull request | TODO |
 | Submitted | TODO |
-| Planning status | D1–D49 confirmed; local infrastructure, authentication and the employee → manager → employee API flow verified. Frontend workflows pending. |
+| Planning status | D1–D49 confirmed; local infrastructure, authentication and the employee → manager → employee API flow verified. Browser authentication verified locally; leave screens pending. |
 
 ## Contents
 
@@ -55,7 +55,7 @@ The application is intended for employees who need to request time off and manag
 
 ## 2. Setup guide
 
-This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)), initializes the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. Frontend sign-in and leave workflows are not implemented yet.
+This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)), initializes the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) is available. Leave workflows are API-only.
 
 ### Prerequisites
 
@@ -103,7 +103,7 @@ docker compose ps
 
 | Service | Address / check |
 |---|---|
-| Frontend | [http://localhost:3000](http://localhost:3000); select **Check API and database**. Expected: “API and PostgreSQL are reachable.” |
+| Frontend | [http://localhost:3000](http://localhost:3000) opens sign-in or restores your session. Use a [seeded account](#seeded-test-users); expect Employee home or Manager home. |
 | ASP.NET Core API | [http://localhost:8080/api/health](http://localhost:8080/api/health) for API liveness, or [http://localhost:8080/api/health/database](http://localhost:8080/api/health/database) for the database round trip. Both return `{"status":"ok"}` when available; the database endpoint returns HTTP 503 when it cannot connect. |
 | PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
 
@@ -113,7 +113,7 @@ The API applies EF Core migrations and seeds missing reference data and enabled 
 
 ### Seeded test users
 
-Compose defaults to the public password `LeaveDemo-Local-2026!` for these synthetic local accounts. The database stores only ASP.NET Core Identity password hashes. Sign-in is not available yet.
+Compose defaults to the public password `LeaveDemo-Local-2026!` for these synthetic local accounts. The database stores only ASP.NET Core Identity password hashes.
 
 | Role | Email |
 |---|---|
@@ -123,13 +123,17 @@ Compose defaults to the public password `LeaveDemo-Local-2026!` for these synthe
 
 The seed also adds the `Annual` and `Sick` leave types. It does not create requests. Run `docker compose restart backend` to rerun the seed without resetting data. Existing users and leave types are matched by email and type code; no rows are overwritten. To apply a changed environment value, recreate the backend with `docker compose up -d backend`; a new password only applies to accounts created after the change.
 
+Open `/login` in a fresh browser profile. Sign in, refresh and check the name, email and role. Try the other role’s URL (`/employee` or `/manager`); expect your own home instead. **Sign out** before switching accounts. A guest opening either URL should return to sign-in. These homes verify navigation only, not leave dashboards. The former health button is replaced by sign-in; use the API health links above for diagnostics.
+
+Keep both origins on `localhost`, not a mix of `localhost` and `127.0.0.1`. If session verification fails, check the API health, allowed origin and browser cookie settings, then **Retry**. If sign-out is unconfirmed, do not assume the session is closed; retry or reload to check it.
+
 ### Authentication API
 
 | Endpoint | Access and result |
 |---|---|
 | `POST /api/auth/login` | Public with CSRF checks; accepts JSON `email` and `password`. Returns a safe identity and sets the cookie on success; invalid credentials return generic 401. |
 | `GET /api/auth/me` | Returns `id`, `displayName`, `email` and `role` using the validated subject and a database projection; missing/invalid session or missing/changed account role returns 401. |
-| `POST /api/auth/logout` | Authenticated and CSRF-protected. Deletes the matching cookie and returns 204. An expired session returns 401; the frontend should clear its local state on 401, and not treat a 403 or network failure as confirmed logout. |
+| `POST /api/auth/logout` | Authenticated and CSRF-protected. Deletes the matching cookie and returns 204. An expired session returns 401; the frontend clears its local state on 401, and does not treat a 403 or network failure as confirmed logout. |
 
 The API is protected by default; login and both health checks are public. Separate Employee and Manager policies have no role inheritance. Authorization uses the signed claims, not a client-supplied role or user ID. Login uses the existing PasswordHasher-compatible hashes (email is normalized, password whitespace is preserved); supported older hashes upgrade on successful verification. Errors use ProblemDetails with a trace ID; logs record outcomes, not credentials or request bodies.
 
@@ -361,7 +365,7 @@ Risk ratings are qualitative planning estimates (not measured probabilities). De
 
 #### K3 — Authentication and authorization
 
-These sub-risks cover [authentication (#8)](#issue-8-authentication-verification), [employee leave endpoints (#9)](#issue-9-employee-request-verification) and [manager endpoints (#10)](#issue-10-manager-endpoint-verification). Ratings refer to the assessment environment. Role checks and endpoint ownership are distinct controls.
+These sub-risks cover [authentication (#8)](#issue-8-authentication-verification), [employee leave endpoints (#9)](#issue-9-employee-request-verification), [manager endpoints (#10)](#issue-10-manager-endpoint-verification) and [#12 evidence](#issue-12-frontend-authentication-verification). Ratings refer to the assessment environment. Role checks and endpoint ownership are distinct controls.
 
 | ID | Risk | Likelihood/impact | Mitigation and residual risk | Traceability | Status |
 |---|---|---|---|---|---|
@@ -378,6 +382,8 @@ These sub-risks cover [authentication (#8)](#issue-8-authentication-verification
 | <a id="k3-11"></a>K3.11 | Client-controlled business fields | Medium/High | Reject unmapped submission properties; construct the entity from the verified subject and server values. Future DTO changes need the same checks. | [D26](#d26), [D42](#d42), [D43](#d43); [FR-02](#fr-02), [NFR-04](#nfr-04), [NFR-07](#nfr-07); [R8](#r8), R19; [QA1](#qa1), [QA7](#qa7), [QA45](#qa45) | Implemented and verified by overposting tests and saved-row comparison |
 
 Related delivery controls: [K1](#k1) limits #8 to backend auth; [K2](#k2) covers reviewer key setup and Compose startup; [K8](#k8) favours framework primitives; [K9](#k9) pairs changes with incremental tests; [K10](#k10) reconciles contracts and evidence here; [K11](#k11) records AI contributions and interview rationale.
+
+**#12 risk review:** [K3](#k3) mitigated for the tested authentication UI, not closed. See [#12 evidence](#issue-12-frontend-authentication-verification) for cookie lifecycle (K3.2–4, K3.6–8), exact-origin CORS/CSRF (K3.5, K3.8) and generic failures (K3.9). Browser role checks support [R1](#r1) and [R8](#r8); API policies and [R15](#r15) ownership remain authoritative. No change to replay, shared-host, XSS or stale-claim exposure. [K10](#k10) mitigated for this increment by reconciling setup, F1/F7 and evidence; final documentation and full workflow QA remain open.
 
 #### Issue #9 transaction and date sub-risks
 
@@ -643,7 +649,7 @@ The [planned rules](#34-proposed-rules) and [requirements](#39-requirements) are
 
 **Tracker:** TODO (GitHub Project link)
 
-The candidate reports that the GitHub Project and issues have been created. The actual links, individual issue contents, initial snapshot and commit evidence have not been independently verified and remain to be supplied.
+GitHub CLI confirmed [#12](https://github.com/aspyring/leave/issues/12) requires guest redirection and role-specific navigation. Its dependencies [#6](https://github.com/aspyring/leave/issues/6) and [#8](https://github.com/aspyring/leave/issues/8) were closed. Board link and snapshot evidence remain outstanding.
 
 Each task is a GitHub issue with an outcome, a completion check and dependencies. The board moves issues through Planned, In progress and Done. Extra ideas are issues labelled `idea`, plus `implemented` or `not-implemented`. Reference the applicable requirement and QA IDs in each issue; apply the [Definition of Done](#definition-of-done) before closing it. Record actual issue links, board snapshots and PR evidence as work proceeds.
 
@@ -678,7 +684,7 @@ Commits are made incrementally. History: TODO (link to the commit list).
 
 ## 9. QA record
 
-Use the [requirements](#39-requirements) for acceptance criteria and the [verification plan](#37-verification-plan) for the test approach. Execute applicable checks incrementally, then repeat the core workflow and affected scenarios in a final regression pass. Record the tested commit, environment, date, observed results and evidence.
+Use the [requirements](#39-requirements) for acceptance criteria and the [verification plan](#37-verification-plan) for the test approach. Execute applicable checks incrementally, then repeat the core workflow and affected scenarios in a final regression pass. Record the tested commit, environment, date, observed results and evidence. For partially verified scenarios, earlier observations in the table reflect their original test runs. See [#12 evidence](#issue-12-frontend-authentication-verification) for later auth-only results; incomplete scenarios have not been promoted.
 
 **Result definitions:** Pass = observed behaviour matches the expected result; Fail = observed behaviour differs; Not tested = not executed. If a feature is deferred, retain Not tested for its unexecuted scenarios, state why in Actual result and link the scope decision in [3.8](#38-changes-to-the-plan). For a mixed mandatory/optional scenario, record individual sub-check results and explicitly identify unexecuted optional checks; never imply that a deferred check passed. Manual QA is mandatory even if the automated suite passes.
 
@@ -691,7 +697,7 @@ Use the [requirements](#39-requirements) for acceptance criteria and the [verifi
 | <a id="qa3"></a>QA3 | Manager rejects a pending request | Reject a second pending request with a reason; sign in as its owner. | Status Rejected with the reason saved and visible to the employee | Rejected with the trimmed reason; owner retrieved both after re-login. Browser journey pending. | Partial | [#10 evidence](#issue-10-manager-endpoint-verification) |
 | <a id="qa4"></a>QA4 | Employee tries to approve or reject (direct API call) | Call the decision endpoint with an employee session cookie and valid CSRF Origin/header. | Forbidden; request status unchanged | Employee POSTs to both actions with valid CSRF returned 403. PostgreSQL row unchanged. | Pass | [#10 evidence](#issue-10-manager-endpoint-verification) |
 | <a id="qa5"></a>QA5 | Employee reads another employee's request (direct API call) | Use Employee 2 session cookie to retrieve Employee 1 request. | Forbidden or not found; no data returned | Both owners received 404 for the other employee’s decision; own lists stayed scoped. | Pass | [#9 evidence](#issue-9-employee-request-verification); [#10 evidence](#issue-10-manager-endpoint-verification) |
-| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | Anonymous reads and POSTs with valid CSRF returned 401 for both roles. Browser redirect pending. | Partial | [#9 evidence](#issue-9-employee-request-verification); [#10 evidence](#issue-10-manager-endpoint-verification) |
+| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | Both homes redirected guests to login without showing identity. Anonymous employee and manager reads returned 401. | Pass | [#12 evidence](#issue-12-frontend-authentication-verification) |
 | <a id="qa7"></a>QA7 | Invalid input (end before start, missing fields) | Submit missing fields and an end date before the start date. | Rejected with a clear message in the UI and an error from the API | API rejected missing, malformed and backwards dates and unknown leave types without adding rows; UI pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa8"></a>QA8 | Decide a request that is already decided | Attempt a second decision on an approved or rejected request. | Blocked; status unchanged | Both actions returned 409 on Approved and Rejected rows even with matching versions; no changes. Cancelled fixtures also blocked. | Pass | [#10 evidence](#issue-10-manager-endpoint-verification) |
 | <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | PostgreSQL snapshots and both owners’ responses matched before and after Compose down/up with the volume retained. | Pass | [#9 evidence](#issue-9-employee-request-verification); [#10 evidence](#issue-10-manager-endpoint-verification) |
@@ -760,7 +766,7 @@ Verified 2026-12-18 (Mauritius) at implementation commit `8a63f5c`. The planned 
 | Clean clone ([QA26](#qa26)) | Copied the example configuration, generated fresh secrets, built and started the three services on separate alternate loopback ports with a new volume, and passed database health, manager login and logout. The existing default-port stack was left untouched. |
 | Browser transport ([QA34](#qa34), [QA35](#qa35)) | Existing health button worked. From the running frontend origin, direct browser fetch logged in an employee, exposed safe fields but not Set-Cookie, retained identity after reload, rejected logout without the header without losing the session, then logged out with the header and returned 401. This was a browser transport check, not the future login or protected-route UI. |
 
-After #8, the [employee](#issue-9-employee-request-verification) and [manager](#issue-10-manager-endpoint-verification) APIs were verified. Frontend sessions, the complete browser journey and deployed HTTPS checks remain pending.
+After #8, the [employee](#issue-9-employee-request-verification) and [manager](#issue-10-manager-endpoint-verification) APIs were verified. Browser sessions are covered by [#12 evidence](#issue-12-frontend-authentication-verification); the complete leave journey and deployed HTTPS checks remain pending.
 
 ### Issue #9 employee request verification
 
@@ -788,6 +794,21 @@ No runtime defect was observed in the final verification. The 409 overlap is dis
 
 These were backend and direct HTTP checks, not a new clean checkout or browser journey. UI confirmation, stale-review prompts, local timestamp display, and #16 outcome presentation remain unverified. No cancellation, editing, balance or history endpoint was exercised.
 
+### Issue #12 frontend authentication verification
+
+2026-12-18 (Mauritius), base `fee997b`; API client `169845e`, Context `ba7984e`, routes/form `103465c`, retest `801997a`. Isolated Compose project `leave-issue12-qa`, production Next.js on localhost:13212, ASP.NET Core on localhost:18212, new private PostgreSQL 18.7 volume, synthetic users. Used the alternate-port setup described under [employee requests](#employee-requests-api) and separate Playwright Chromium 149 contexts. No committed browser suite ([D33](#d33)).
+
+| Check | Observed |
+|---|---|
+| [FR-01](#fr-01), UC-01/02, F1/F7; QA6/10/46 | Both guest routes redirected to login. Wrong password returned generic 401 with persistent feedback and no session. Employee 1 and 2 each reached their own Employee home; Manager reached Manager home. Each refreshed with the correct identity, was redirected from the opposite route and login to their own home, signed out, then could not revisit it anonymously. No dashboard actions tested. |
+| [NFR-01](#nfr-01), [NFR-04](#nfr-04), QA34/42 | Direct browser requests included credentials; no forwarding. Delayed bootstrap showed only session checking before identity. Login 200 followed by `/me` 200; logout 204 removed the cookie and `/me` returned 401. Observed localhost HttpOnly, Lax, /api, non-Secure local cookie and no-store. Invalid cookie on reload returned to login. Removed cookie plus accelerated browser poll, and logout with no cookie, explained lost sessions. Exact JWT expiry tested in the API suite, not by waiting an hour in Chromium. |
+| QA35 | Trusted OPTIONS returned 204, exact origin, credentials and permitted header; another port received no CORS grant. Browser login/logout sent `X-CSRF-Protection: 1`. Direct login without header or with missing, null or mismatched origin returned 403. Browser logout missing/wrong header returned 403; identity remained valid. |
+| [NFR-06](#nfr-06), QA30/44/47 | Empty fields and malformed email blocked POST, with inline errors and first-invalid focus. Tab/Enter covered inputs, show/hide, submit and sign-out; visible focus inspected. Login fit 1440, 768 and 360 px without horizontal overflow. Delayed login showed progress and repeated Enter produced one POST. Delayed logout disabled its button. Sign-in/out success messages appeared. |
+| [NFR-12](#nfr-12), QA45 | Aborted requests distinguished connectivity from bad credentials. Bootstrap failure hid content and retry worked. Real CSRF denial, aborted logout, simulated 500 and simulated 204 without deletion did not report success; retry succeeded. Simulated blocked cookie prevented login confirmation. Local/session storage were empty in checked contexts; no demo password or JWT pattern found in monitored console, URLs or frontend/API container logs. |
+| Regression (QA33/41) | [Test commands](#tests): locked test restore and Release suite **140 passed, 0 failed, 0 skipped**. Node 24.13.0: lint with zero warnings, strict typecheck and Next.js 16.5.3 production build passed. Both Compose images built. |
+
+[D11](#d11)–[D16](#d16), D24–25, D28–31 and [D46](#d46)–[D49](#d49) remain unchanged. Context keeps only safe identity and UI state. A visible signed-in tab rechecks every minute and when it becomes visible; displayed identity can lag expiry or another tab’s logout until revalidation. A cold 401 cannot distinguish a new visitor from expiry. Kestrel’s HTTP Date and cookie Expires differed by 3,600 or 3,601 seconds in browser samples; the API boundary test checks the shared cookie/JWT expiry against issuance, not HTTP Date. No deployed TLS, full accessibility audit, clean-clone retest or leave UI verification in this increment.
+
 
 ---
 
@@ -799,6 +820,7 @@ These were backend and direct HTTP checks, not a new clean checkout or browser j
 | B2 | [QA45](#qa45) | Wrong-role response in the test host lacked a ProblemDetails body. | Register the API problem writer before MVC; write auth rejections explicitly and mark the probe as an API controller (`025e105`). | Wrong-role 403 has a sanitized body and correlation ID. | Fixed and retested |
 | B3 | [QA33](#qa33) | During #9 development, a qualified type reference in the new submission test resolved to the wrong namespace and failed compilation. | Import the authentication namespace and use the DTO name (`bad5330`). | Focused read/submission tests and the full Release suite passed. | Fixed before commit |
 | B4 | [QA45](#qa45) | A test trigger echoed a synthetic rejection reason in an exception. EF update diagnostics logged it despite a safe HTTP 500. | Filter the EF Update category; keep the central handler’s exception type and trace ID (`a27f60c`). | Failure injection retested: no reason in application logs or response; trace matched, row unchanged, subsequent decision succeeded. | Fixed and retested |
+| B5 | [QA30](#qa30) | Disabling the password input during login dropped keyboard focus on connectivity failure. | Keep fields read-only while pending and disable submission (`801997a`). | After an aborted POST, password retained focus; Enter retried once despite repeated Enter during the delay. | Fixed and retested |
 
 ---
 
@@ -809,10 +831,10 @@ Each area is labelled working, verified, incomplete or untested. The written pla
 
 | Area | Status | Notes |
 |---|---|---|
-| Authentication | Backend verified | Login, session, logout and browser transport evidence in [issue #8 verification](#issue-8-authentication-verification). UI pending. |
+| Authentication | Verified locally | [API](#issue-8-authentication-verification) and [#12 evidence](#issue-12-frontend-authentication-verification): sign-in, restoration, role navigation, failure recovery and sign-out. |
 | Request and decision workflow | Backend verified | Employee submission, manager review and decision, and owner retrieval after re-login and restart. UI pending. |
 | Access rules | Backend verified | Role and ownership checks, pending-only manager review and manager eligibility rechecks. See [#10 evidence](#issue-10-manager-endpoint-verification). |
-| Frontend screens | Untested | Implementation and verification evidence pending. |
+| Frontend screens | Incomplete | Login and minimal role homes verified. Leave dashboards, forms and review screens remain outstanding. |
 | Docker Compose startup | Verified locally | All three services started from a clean checkout using alternate loopback ports. |
 | Migrations and sample data | Verified locally | Core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
 
@@ -885,6 +907,7 @@ Record approximate actual hours from the clock-in/clock-out log, including learn
 | Codex + Microsoft Learn MCP | Drafted and implemented #8 with candidate-approved refinements; verified ASP.NET Core 10 cookie, JWT, CORS, authorization and test-host APIs against official docs. | Reviewed diffs, ran locked builds, real PostgreSQL tests, Compose/API checks and direct browser verification. Candidate review and full leave workflow QA remain pending. |
 | Codex + Microsoft Learn MCP (#9) | Planned and implemented the employee API, PostgreSQL integration tests and QA documentation. Context7 was unavailable; official PostgreSQL/Npgsql documentation supplied provider guidance. | Reviewed the scoped diff, ran baseline and final tests, verified isolated Compose behavior and persistence, and recorded the [observed evidence](#issue-9-employee-request-verification). Candidate review remains pending; no new clock-in/out total supplied. |
 | Codex + Microsoft Learn MCP (#10) | Implemented the approved manager API plan, integration tests, logging fix and documentation. Consulted official EF Core and PostgreSQL guidance; Context7 unavailable. | Locked builds, coordinated PostgreSQL tests and isolated Compose checks in [#10 evidence](#issue-10-manager-endpoint-verification). Candidate review pending. No time-log estimate inferred. |
+| Codex + Context7 and shadcn MCP (#12) | Implemented direct browser authentication, Context, login and role homes. Consulted current framework docs and installed Next.js guides. | Reviewed diffs, ran frontend checks, API regression and isolated browser checks; see [#12 evidence](#issue-12-frontend-authentication-verification). Candidate review pending. |
 
 ---
 
@@ -957,7 +980,7 @@ flowchart LR
 - The UI provides confirmation dialogs for terminal actions, inline validation, loading/empty states and persistent errors as specified in [NFR-06](#nfr-06). A failed action does not imply a saved change.
 - Email notifications (IDEA-01) and employee-specific manager leave history (IDEA-02) remain [future ideas](#future-ideas) and are deliberately excluded from the diagram. No administrator, payroll system or external holiday API is assumed.
 
-Keep this model consistent with the [requirements](#39-requirements), [journey](#6-the-journey) and [QA record](#9-qa-record). The use case model was reviewed before ER design; all application QA remains unexecuted. Update the model if optional scope is deferred or the shipped implementation differs.
+Keep this model consistent with the [requirements](#39-requirements), [journey](#6-the-journey) and [QA record](#9-qa-record). The use case model was reviewed before ER design; see the QA record for executed checks. Update the model if optional scope is deferred or the shipped implementation differs.
 
 ### 13.2 Entity relationship diagram
 
@@ -1328,11 +1351,11 @@ Confirmed design ([D46](#d46)–[D49](#d49)):
 
 - **Transport:** Next.js serves the UI and client JavaScript. Browser-side `fetch` calls the configured ASP.NET Core API base URL with `credentials: "include"`; no Next.js API forwarding, BFF, reverse proxy or frontend database access. ASP.NET Core permits credentialed CORS only for the exact configured frontend origin (scheme, hostname and port); allow the required methods and headers, handle OPTIONS preflight without requiring authentication or the CSRF header, and never combine credentials with a wildcard origin. The API validates authentication, roles and ownership on protected calls. CORS is not authorization.
 - **Cookie:** ASP.NET Core issues and validates the JWT, sets a host-only cookie (omit Domain) with HttpOnly, SameSite=Lax, Path=/api and expiry no later than the JWT's one-hour expiry. Use Secure over HTTPS and an explicit local HTTP exception only for the assessment environment. Use the same hostname and scheme for frontend and API; different ports are different origins but do not make them cross-site. Cookies are not isolated by port, so do not treat a port or cookie path as a security boundary. No JWT in React state, browser storage, JSON response bodies, URLs or logs. Do not cache authenticated responses (`Cache-Control: no-store`). Logout is a CSRF-protected API POST that clears the cookie with the matching name and path; previously copied JWTs remain valid until expiry. No refresh tokens or session table.
-- **CSRF:** ASP.NET Core requires the exact configured trusted `Origin` and a custom header (proposed name/value: `X-CSRF-Protection: 1`) for every unsafe browser request, including login and logout. Reject missing, null or mismatched origins or headers with 403, before any mutation. GET/HEAD do not mutate business data; OPTIONS handles preflight only. SameSite and CORS complement but do not replace the server-side CSRF check. No authentication bypass for direct API tools: for manual QA, use a cookie jar and send the configured Origin and required custom header on unsafe requests, including login. Tests can inject invalid or expired cookie JWTs in controlled fixtures without exposing tokens through browser-facing endpoints. No additional bearer-header login endpoint is required.
+- **CSRF:** ASP.NET Core requires the exact configured trusted `Origin` and a custom header (`X-CSRF-Protection: 1`) for every unsafe browser request, including login and logout. Reject missing, null or mismatched origins or headers with 403, before any mutation. GET/HEAD do not mutate business data; OPTIONS handles preflight only. SameSite and CORS complement but do not replace the server-side CSRF check. No authentication bypass for direct API tools: for manual QA, use a cookie jar and send the configured Origin and required custom header on unsafe requests, including login. Tests can inject invalid or expired cookie JWTs in controlled fixtures without exposing tokens through browser-facing endpoints. No additional bearer-header login endpoint is required.
 - **Local networking:** publish both frontend and API on loopback only, for normal browser use and independent API testing. Proposed Compose mappings are `127.0.0.1:3000:3000` and `127.0.0.1:8080:8080`; use `localhost` consistently in the browser. PostgreSQL is reachable only through the Compose network; use `docker compose exec` for inspection. Exact ports, service names and environment variable names are implementation details. Local HTTP is not production security; production requires HTTPS and a reviewed deployment configuration.
 - **Session bootstrap:** React Context stores safe current-user data and loading/authentication state only, fetched directly from the API on initial load and refresh with credentials included. Do not render protected data until identity is confirmed. A 401 clears UI authentication state and returns the user to login; a 403 shows a forbidden message without treating the user as unauthenticated. ASP.NET Core may clear the matching expired/invalid cookie. The API remains the security boundary.
 
-Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html). The design is confirmed; the security configuration still requires implementation and testing.
+Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html). Local authentication transport is implemented; see [#12 evidence](#issue-12-frontend-authentication-verification) for coverage and limitations.
 
 #### Main data flows and verification
 
@@ -1348,7 +1371,7 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 
 #### DFD implementation and verification gate
 
-The candidate approved [D46](#d46)–[D49](#d49). [Issue #8 verification](#issue-8-authentication-verification) records the checks for authentication, CORS, CSRF, browser transport, and loopback exposure. [Issue #9 verification](#issue-9-employee-request-verification) and [#10 evidence](#issue-10-manager-endpoint-verification) cover employee and manager APIs. Full frontend transport, layer and error checks remain pending under [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
+The candidate approved [D46](#d46)–[D49](#d49). [Issue #8 verification](#issue-8-authentication-verification) records the checks for authentication, CORS, CSRF, browser transport, and loopback exposure. [Issue #9 verification](#issue-9-employee-request-verification) and [#10 evidence](#issue-10-manager-endpoint-verification) cover employee and manager APIs. Browser authentication is covered by [#12 evidence](#issue-12-frontend-authentication-verification). Leave UI transport, layer and error checks remain pending under [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
 
 ### 13.5 Design deliverables
 
