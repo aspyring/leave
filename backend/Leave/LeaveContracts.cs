@@ -4,6 +4,19 @@ using Leave.Api.Data;
 
 namespace Leave.Api.Leave;
 
+public sealed record ManagerLeaveRequestResponse(long Id, long EmployeeId, string EmployeeDisplayName,
+    string LeaveTypeCode, DateOnly StartDate, DateOnly EndDate, string DayPart, decimal DaysTaken,
+    string Status, DateTime CreatedAt, DateTime UpdatedAt, int Version);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ApproveLeaveRequest(
+    [Required, Range(1, int.MaxValue)] [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? ReviewedVersion);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RejectLeaveRequest(
+    [Required, Range(1, int.MaxValue)] [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? ReviewedVersion,
+    [Required] string? Reason);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateLeaveRequest(
     [Required, StringLength(16)] string? LeaveTypeCode,

@@ -14,6 +14,8 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.JwtBearer", LogLe
     .AddFilter("Microsoft.AspNetCore.Mvc.Formatters", LogLevel.None)
     .AddFilter("Microsoft.EntityFrameworkCore.Database", LogLevel.None)
     .AddFilter("Microsoft.EntityFrameworkCore.Query", LogLevel.None)
+    // Save failures can include user data in the provider exception. ApiExceptionHandler logs type and trace only.
+    .AddFilter("Microsoft.EntityFrameworkCore.Update", LogLevel.None)
     .AddFilter("Npgsql", LogLevel.None);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
