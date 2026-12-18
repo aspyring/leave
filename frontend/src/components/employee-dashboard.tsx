@@ -2,69 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarDays, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { Dates, duration, RequestDetails, Status } from "@/components/request-details";
 import { LeaveForm } from "@/components/leave-form";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { getRequest, listRequests } from "@/lib/employee";
 import type { LeaveRequest } from "@/lib/leave";
-
-const statusStyles = {
-  Pending: "bg-amber-100 text-amber-950",
-  Approved: "bg-emerald-100 text-emerald-900",
-  Rejected: "bg-rose-100 text-rose-900",
-  Cancelled: "bg-slate-100 text-slate-800",
-};
-
-const timestamp = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Indian/Mauritius", dateStyle: "medium", timeStyle: "short",
-});
-
-function Dates({ startDate, endDate }: LeaveRequest) {
-  return (
-    <span className="text-sm tabular-nums">
-      <time>{startDate}</time>
-      {startDate !== endDate && <> to <time>{endDate}</time></>}
-    </span>
-  );
-}
-
-function Status({ status }: LeaveRequest) {
-  return (
-    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}>
-      {status}
-    </span>
-  );
-}
-
-function duration(days: number) {
-  return `${days} working ${days === 1 ? "day" : "days"}`;
-}
-
-function RequestDetails({ request }: { request: LeaveRequest }) {
-  return (
-    <article className="space-y-5 rounded-xl border p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-lg font-semibold">{request.leaveTypeCode} leave</h3>
-        <Status {...request} />
-      </div>
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_1fr] [&>dt]:text-muted-foreground">
-        <dt>Leave dates</dt><dd><Dates {...request} /></dd>
-        <dt>Duration</dt><dd>{duration(request.daysTaken)}</dd>
-        <dt>Submitted</dt><dd>{timestamp.format(new Date(request.createdAt))}</dd>
-        {request.decidedAt && <>
-          <dt>Decision time</dt><dd>{timestamp.format(new Date(request.decidedAt))}</dd>
-          <dt>Manager ID</dt><dd>{request.decidedById}</dd>
-        </>}
-        {request.rejectionReason && <>
-          <dt>Rejection reason</dt>
-          <dd className="whitespace-pre-wrap">{request.rejectionReason}</dd>
-        </>}
-      </dl>
-      <p className="text-xs text-muted-foreground">All times are in Mauritius time (UTC+4).</p>
-    </article>
-  );
-}
 
 function RequestList({ rows, open }: { rows: LeaveRequest[]; open: (id: number) => void }) {
   if (!rows.length) return (
