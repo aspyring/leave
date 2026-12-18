@@ -125,3 +125,8 @@
     @apply font-sans;
     }
 }
+
+:is(input, button):focus-visible {
+  outline: 2px solid var(--color-teal-800);
+  outline-offset: 3px;
+}
