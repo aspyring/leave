@@ -14,11 +14,16 @@ const businessDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Indian/Mauritius", year: "numeric", month: "2-digit", day: "2-digit",
 });
 
+function todayInMauritius() {
+  const parts = Object.fromEntries(businessDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 function validate(start: string, end: string) {
   const errors: Errors = {};
   if (!start) errors.startDate = "Enter a valid start date.";
   else if (start.length !== 10 || start >= "9999-12-31") errors.startDate = "Choose an earlier start date.";
-  else if (start < businessDate.format()) errors.startDate = "Start date cannot be before today in Mauritius.";
+  else if (start < todayInMauritius()) errors.startDate = "Start date cannot be before today in Mauritius.";
 
   if (!end) errors.endDate = "Enter a valid end date.";
   else if (end.length !== 10 || end >= "9999-12-31") errors.endDate = "Choose an earlier end date.";
@@ -49,7 +54,9 @@ export function LeaveForm({ back }: { back: () => void }) {
 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!saving && attempt) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (!saving && attempt) {
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
+    }
   }, [attempt, saving]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -119,12 +126,12 @@ export function LeaveForm({ back }: { back: () => void }) {
             <Input type="date" id={field} name={field} required max="9999-12-30"
               aria-invalid={!!errors[field]} aria-describedby={errors[field] ? `${field}-error` : undefined}
               onChange={() => setErrors({ leaveTypeCode: errors.leaveTypeCode })}
-              className="h-11 border-neutral-500 px-3 focus-visible:ring-teal-800" />
+              className="h-11 border-neutral-500 px-3" />
             {errors[field] && <p id={`${field}-error`} role="alert" className="text-destructive">{errors[field]}</p>}
           </div>
         ))}
       </fieldset>
-      {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
+      {failure && <p role="alert" tabIndex={-1} className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap justify-between gap-3">
         <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={back}>
           <ArrowLeft aria-hidden /> My requests
