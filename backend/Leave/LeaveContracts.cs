@@ -4,6 +4,10 @@ using Leave.Api.Data;
 
 namespace Leave.Api.Leave;
 
+public sealed record ManagerLeaveRequestResponse(long Id, long EmployeeId, string EmployeeDisplayName,
+    string LeaveTypeCode, DateOnly StartDate, DateOnly EndDate, string DayPart, decimal DaysTaken,
+    string Status, DateTime CreatedAt, DateTime UpdatedAt, int Version);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateLeaveRequest(
     [Required, StringLength(16)] string? LeaveTypeCode,

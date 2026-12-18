@@ -105,6 +105,24 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         return ids.Count == 1;
     }
 
+    internal Task<bool> IsCurrentManagerAsync(long managerId, CancellationToken cancellationToken) =>
+        database.Users.AnyAsync(user => user.Id == managerId && user.Role == UserRole.Manager, cancellationToken);
+
+    private IQueryable<ManagerLeaveRequestResponse> ForReview(long? id = null) =>
+        from request in database.LeaveRequests.AsNoTracking()
+        join employee in database.Users on request.EmployeeId equals employee.Id
+        where request.Status == LeaveStatus.Pending && (id == null || request.Id == id)
+        orderby request.CreatedAt, request.Id
+        select new ManagerLeaveRequestResponse(request.Id, employee.Id, employee.DisplayName, request.LeaveTypeCode,
+            request.StartDate, request.EndDate, request.DayPart.ToString(), request.DaysTaken,
+            request.Status.ToString(), request.CreatedAt, request.UpdatedAt, request.Version);
+
+    internal Task<List<ManagerLeaveRequestResponse>> ListPendingAsync(CancellationToken cancellationToken) =>
+        ForReview().ToListAsync(cancellationToken);
+
+    internal Task<ManagerLeaveRequestResponse?> GetForManagerAsync(long id, CancellationToken cancellationToken) =>
+        ForReview(id).SingleOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<LeaveRequestResponse>> ListOwnAsync(long employeeId, CancellationToken cancellationToken)
     {
         var requests = await OwnRequests(employeeId)
