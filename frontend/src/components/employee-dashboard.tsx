@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarDays, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { Dates, duration, RequestDetails, Status } from "@/components/request-details";
 import { LeaveForm } from "@/components/leave-form";
+import { CancellationDialog } from "@/components/cancellation-dialog";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -41,7 +42,12 @@ function RequestList({ rows, open }: { rows: LeaveRequest[]; open: (id: number) 
   );
 }
 
-function SavedRequests({ id, open }: { id: number | null; open: (id: number) => void }) {
+function SavedRequests({ id, open, finish, message }: {
+  id: number | null;
+  open: (id: number) => void;
+  finish: (message?: string) => void;
+  message?: string;
+}) {
   const { expireSession } = useAuth();
   const [data, setData] = useState<LeaveRequest[] | LeaveRequest | null>(null);
   const [error, setError] = useState("");
@@ -68,7 +74,24 @@ function SavedRequests({ id, open }: { id: number | null; open: (id: number) => 
 
   if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
   if (!data) return <p role="status">Loading leave data…</p>;
-  return Array.isArray(data) ? <RequestList rows={data} open={open} /> : <RequestDetails request={data} />;
+  if (Array.isArray(data)) return <RequestList rows={data} open={open} />;
+  return (
+    <>
+      {message && data.status !== "Pending" && (
+        <p role="status">
+          {data.status === "Cancelled"
+            ? "The saved request is Cancelled. No further action is needed."
+            : `This request is already ${data.status.toLowerCase()} and can’t be cancelled.`}
+        </p>
+      )}
+      <RequestDetails request={data} />
+      {data.status === "Pending" && (
+        <div className="flex justify-end">
+          <CancellationDialog request={data} finish={finish} />
+        </div>
+      )}
+    </>
+  );
 }
 
 function focusHeading(node: HTMLHeadingElement | null) {
@@ -78,11 +101,18 @@ function focusHeading(node: HTMLHeadingElement | null) {
 export function EmployeeDashboard() {
   const [id, setId] = useState<number | "new" | null>(null);
   const [revision, setRevision] = useState(0);
+  const [message, setMessage] = useState<string>();
+
+  function finish(failure?: string) {
+    // Unmount the old confirmation. Only a fresh Pending read can enable another attempt.
+    setMessage(failure);
+    setRevision(value => value + 1);
+  }
 
   return (
     <section className="space-y-5 border-t pt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 key={id} tabIndex={-1} ref={focusHeading}
+        <h2 key={`${id}:${revision}`} tabIndex={-1} ref={focusHeading}
           className="text-2xl font-semibold tracking-tight outline-none">
           {id === null ? "My requests" : id === "new" ? "New request" : `Request #${id}`}
         </h2>
@@ -96,16 +126,17 @@ export function EmployeeDashboard() {
                 <Plus aria-hidden /> New request
               </Button>
             ) : (
-              <Button variant="outline" onClick={() => setId(null)}>
+              <Button variant="outline" onClick={() => { setMessage(undefined); setId(null); }}>
                 <ArrowLeft aria-hidden /> My requests
               </Button>
             )}
           </div>
         )}
       </div>
+      {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
       {id === "new"
         ? <LeaveForm back={() => setId(null)} />
-        : <SavedRequests key={`${id}:${revision}`} id={id} open={setId} />}
+        : <SavedRequests key={`${id}:${revision}`} id={id} open={setId} finish={finish} message={message} />}
     </section>
   );
 }

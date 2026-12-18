@@ -18,6 +18,17 @@ export async function getRequest(id: number, signal: AbortSignal) {
   return request;
 }
 
+export async function cancelRequest({ id, version }: LeaveRequest) {
+  const response = await apiRequest(`${path}/${id}/cancel`, {
+    method: "POST",
+    body: { reviewedVersion: version },
+  });
+  const saved = readRequest(await response.json());
+  if (saved.id !== id || saved.status !== "Cancelled" || saved.version !== version + 1) {
+    throw new Error("Unexpected cancellation result");
+  }
+}
+
 export async function submitRequest({ leaveTypeCode, startDate, endDate }: LeaveInput) {
   const response = await apiRequest(path, {
     method: "POST",
