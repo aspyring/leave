@@ -7,33 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
 import { submitRequest } from "@/lib/employee";
+import { duration } from "@/components/request-details";
+import { assessDates } from "@/lib/working-days";
 import type { LeaveInput } from "@/lib/leave";
 
 type Errors = Partial<Record<keyof LeaveInput, string>>;
-
-const businessDate = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Indian/Mauritius", year: "numeric", month: "2-digit", day: "2-digit",
-});
-
-function todayInMauritius() {
-  const parts = Object.fromEntries(businessDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
-function validate(start: string, end: string) {
-  const errors: Errors = {};
-  if (!start) errors.startDate = "Enter a valid start date.";
-  else if (start.length !== 10 || start >= "9999-12-31") errors.startDate = "Choose an earlier start date.";
-  else if (start < todayInMauritius()) errors.startDate = "Start date cannot be before today in Mauritius.";
-
-  if (!end) errors.endDate = "Enter a valid end date.";
-  else if (end.length !== 10 || end >= "9999-12-31") errors.endDate = "Choose an earlier end date.";
-  else if (start && end < start) errors.endDate = "End date must be on or after start date.";
-  else if (start && start.slice(0, 4) !== end.slice(0, 4)) {
-    errors.endDate = "Choose dates in the same calendar year.";
-  }
-  return errors;
-}
 
 async function validationErrors(response?: Response) {
   const problem = await response?.json().catch(() => null);
@@ -48,6 +26,8 @@ async function validationErrors(response?: Response) {
 export function LeaveForm({ back }: { back: () => void }) {
   const { expireSession, notify, pending } = useAuth();
   const [errors, setErrors] = useState<Errors>({});
+  const [dates, setDates] = useState({ startDate: "", endDate: "" });
+  const preview = assessDates(dates.startDate, dates.endDate);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -67,7 +47,7 @@ export function LeaveForm({ back }: { back: () => void }) {
     const leaveTypeCode = fields.get("leaveTypeCode");
     const startDate = String(fields.get("startDate") ?? "");
     const endDate = String(fields.get("endDate") ?? "");
-    const invalid = validate(startDate, endDate);
+    const invalid = assessDates(startDate, endDate).errors;
     setAttempt(count => count + 1);
     setFailure("");
     if (leaveTypeCode !== "Annual" && leaveTypeCode !== "Sick") {
@@ -81,7 +61,7 @@ export function LeaveForm({ back }: { back: () => void }) {
     try {
       const saved = await submitRequest({ leaveTypeCode, startDate, endDate });
       if (!form.current) return;
-      notify(`${saved.leaveTypeCode} leave submitted. Request #${saved.id} is ${saved.status}.`);
+      notify(`${saved.leaveTypeCode} leave submitted. Request #${saved.id} is ${saved.status} for ${duration(saved.daysTaken)}.`);
       back();
     } catch (cause) {
       if (!form.current) return;
@@ -126,11 +106,20 @@ export function LeaveForm({ back }: { back: () => void }) {
             <label htmlFor={field} className="font-medium">{field === "startDate" ? "Start date" : "End date"}</label>
             <Input type="date" id={field} name={field} required max="9999-12-30"
               aria-invalid={!!errors[field]} aria-describedby={errors[field] ? `${field}-error` : undefined}
-              onChange={() => setErrors({ leaveTypeCode: errors.leaveTypeCode })}
+              onChange={event => {
+                setDates({ ...dates, [field]: event.currentTarget.value });
+                setErrors({ leaveTypeCode: errors.leaveTypeCode });
+              }}
               className="h-11 border-neutral-500 px-3" />
             {errors[field] && <p id={`${field}-error`} role="alert" className="text-destructive">{errors[field]}</p>}
           </div>
         ))}
+        <output htmlFor="startDate endDate" className="font-medium sm:col-span-2">
+          {errors.startDate || errors.endDate ? null
+            : !dates.startDate || !dates.endDate ? "Select both dates to estimate working days."
+            : preview.days ? `Estimated duration: ${duration(preview.days)} (weekends excluded).`
+            : preview.errors.startDate ?? preview.errors.endDate}
+        </output>
       </fieldset>
       {failure && <p role="alert" tabIndex={-1} className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap justify-between gap-3">
