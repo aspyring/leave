@@ -67,8 +67,10 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
             return;
           }
         }
-        return finish({ message: `Decision not accepted. Review request #${id} again before confirming.`,
-          draft: rejecting ? { id, version, reason } : undefined });
+        return finish({
+          message: `Decision not accepted. Review request #${id} again before confirming.`,
+          draft: rejecting ? { id, version, reason } : undefined,
+        });
       }
 
       // The write may have committed. Discard the confirmation, never replay it.
@@ -86,7 +88,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
     }}>
       <AlertDialogTrigger disabled={pending} render={
         <Button variant={rejecting ? "destructive" : "default"}
-          className={rejecting ? "h-11 px-5" : "h-11 bg-teal-900 px-5 hover:bg-teal-950"} />
+          className={rejecting ? "h-11 px-5 text-rose-900" : "h-11 bg-teal-900 px-5 hover:bg-teal-950"} />
       }>
         {rejecting ? <><X aria-hidden /> Reject</> : <><Check aria-hidden /> Approve</>}
       </AlertDialogTrigger>
@@ -102,7 +104,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
         </AlertDialogHeader>
         {rejecting && (
           <div className="space-y-2 text-sm">
-            <label htmlFor="reason" className="font-medium">Rejection reason (required)</label>
+            <label htmlFor="reason" className="block font-medium">Rejection reason (required)</label>
             <Textarea id="reason" ref={input} required value={reason} readOnly={saving}
               className="max-h-40 min-h-24 border-neutral-500"
               onChange={event => { setReason(event.target.value); setError(""); }}

@@ -29,7 +29,7 @@ function Queue({ rows, open }: { rows: PendingRequest[]; open: (id: number) => v
               <span className="text-sm text-muted-foreground">Employee ID {row.employeeId}</span>
             </span>
             <span className="col-span-full grid gap-1 md:col-span-1">
-              <span className="font-medium">{row.leaveTypeCode} leave</span>
+              <span className="font-medium">{row.leaveTypeCode} leave <span className="text-sm font-normal text-muted-foreground">#{row.id}</span></span>
               <Dates {...row} />
             </span>
             <span className="text-sm text-muted-foreground">{duration(row.daysTaken)}</span>
