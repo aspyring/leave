@@ -6,8 +6,8 @@ Employees request time off, managers approve or reject requests, and employees c
 |---|---|
 | Repository | [aspyring/leave](https://github.com/aspyring/leave) |
 | Task board (GitHub Project) | [Leave Management System](https://github.com/users/aspyring/projects/2) (access may be restricted) |
-| Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg) — capture date unconfirmed |
-| Pull request | [#28](https://github.com/aspyring/leave/pull/28) — see [evidence](#pull-request) |
+| Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg) - capture date unconfirmed |
+| Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
 | Delivery status | The mandatory minimum viable product (MVP) is implemented. Automation verified the local services, authentication and both decision journeys. The candidate confirmed [D1](#d1)–[D49](#d49) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
 
@@ -352,10 +352,10 @@ The planned journey uses role-specific dashboards and a shared layout ([D30](#d3
 | Step | Employee | Manager | What is saved |
 |---|---|---|---|
 | Sign in | Enter credentials; land on employee dashboard | Enter credentials; land on manager dashboard | Existing seeded identity; authenticated session established |
-| Submit a request | Choose type and valid dates, review day count, submit; receive success feedback | — | Pending request and reservation if balances are delivered |
+| Submit a request | Choose type and valid dates, review day count, submit; receive success feedback | - | Pending request and reservation if balances are delivered |
 | Review pending requests | View own requests and their status; view balances if delivered | Open shared pending queue and request details | No state change |
 | Edit or cancel | Edit own pending request if editing is delivered; confirm cancellation | Reload details if another user changes the request | Valid edit or cancellation; reservation adjusted/restored if applicable |
-| Decide (approve / reject) | — | Review current details, confirm decision; enter non-blank reason for rejection | Status, deciding manager, timestamp and rejection reason; reservation retained/restored if applicable |
+| Decide (approve / reject) | - | Review current details, confirm decision; enter non-blank reason for rejection | Status, deciding manager, timestamp and rejection reason; reservation retained/restored if applicable |
 | See the outcome later | Sign in again; see saved status and rejection reason where applicable | View general decision history if delivered | Existing decision remains available |
 | Recover from failure | Correct validation errors; retry only where safe; sign in again on expiry | Reload and review after conflict; confirm again before deciding | Failed operations do not partially update requests or balances |
 
@@ -439,21 +439,23 @@ Risk ratings are qualitative planning estimates (not measured probabilities). De
 
 | Risk and consequence | Likelihood / impact | Mitigation and verification | Remaining exposure |
 |---|---|---|---|
-| <a name="k1"></a>K1 — Running out of time could leave the core workflow or its verification incomplete. | High / High | Deliver Must-have requirements first; defer optional scope explicitly. See [priorities](#35-priorities). | Optional work remains deferred; see [current limitations](#known-limitations). |
-| <a name="k2"></a>K2 — If Docker fails on a clean checkout, a reviewer cannot run the application. | Medium / High | Establish Compose early; repeat the clean-clone check ([QA26](#qa26)). The [candidate persistence check](#candidate-manual-qa--data-persistence) passed after both a restart and container recreation with the same volume ([QA9](#qa9)); volume loss and backup/restore were not tested. | A clean start on one machine does not guarantee the same result elsewhere. |
-| <a name="k3"></a>K3 — An authentication or authorisation error could expose private leave details or allow an unauthorised decision. | Medium / High | Enforce backend role and ownership checks, secure cookies and CSRF protection; see [authentication sub-risks](#k3--authentication-and-authorization) and [NFR-04](#nfr-04). | Local exceptions and token expiry limits remain; see the individual risks below. |
-| <a name="k4"></a>K4 — Concurrent requests could overlap or, once balances exist, spend the same allowance twice. | Medium / High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). | The overlap checks ran, but balance checks are still deferred. Direct database writes bypass the lock protocol. |
-| <a name="k5"></a>K5 — A manager could decide a request after the employee has changed or cancelled it. | Medium / High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). | The cancellation race was tested, but the edit race was not. |
-| <a name="k6"></a>K6 — An incorrect holiday list could cause the application to deduct too many or too few days. | Medium / Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). | The official dates are still unverified and the feature is deferred. |
-| <a name="k7"></a>K7 — Incorrect annual allocations could give employees the wrong entitlement. | Medium / High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). | The figures are provisional; no balance tests have run. |
-| <a name="k8"></a>K8 — Learning unfamiliar libraries could delay delivery. | Medium / Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). | The builds passed ([QA41](#qa41)), but maintenance still requires familiarity with the stack. |
-| <a name="k9"></a>K9 — Too little time for QA could leave defects undetected. | Medium / High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). | The [candidate checklist](#risk-review-and-release-gate) is not complete. |
-| <a name="k10"></a>K10 — Outdated documentation could mislead reviewers about setup or delivered features. | Medium / High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). | Final reconciliation is outstanding. |
-| <a name="k11"></a>K11 — If the candidate cannot explain AI-generated code, they may struggle to maintain it or change it during the interview. | Medium / High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). | The contribution record is not evidence of candidate understanding. |
+| <a name="k1"></a>K1 - Running out of time could leave the core workflow or its verification incomplete. | High / High | Deliver Must-have requirements first; defer optional scope explicitly. See [priorities](#35-priorities). | Optional work remains deferred; see [current limitations](#known-limitations). |
+| <a name="k2"></a>K2 - If Docker fails on a clean checkout, a reviewer cannot run the application. | Medium / High | Establish Compose early; repeat the clean-clone check ([QA26](#qa26)). The [candidate persistence check](#candidate-manual-qa--data-persistence) passed after both a restart and container recreation with the same volume ([QA9](#qa9)); volume loss and backup/restore were not tested. | A clean start on one machine does not guarantee the same result elsewhere. |
+| <a name="k3"></a>K3 - An authentication or authorisation error could expose private leave details or allow an unauthorised decision. | Medium / High | Enforce backend role and ownership checks, secure cookies and CSRF protection; see [authentication sub-risks](#k3--authentication-and-authorization) and [NFR-04](#nfr-04). | Local exceptions and token expiry limits remain; see the individual risks below. |
+| <a name="k4"></a>K4 - Concurrent requests could overlap or, once balances exist, spend the same allowance twice. | Medium / High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). | The overlap checks ran, but balance checks are still deferred. Direct database writes bypass the lock protocol. |
+| <a name="k5"></a>K5 - A manager could decide a request after the employee has changed or cancelled it. | Medium / High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). | The cancellation race was tested, but the edit race was not. |
+| <a name="k6"></a>K6 - An incorrect holiday list could cause the application to deduct too many or too few days. | Medium / Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). | The official dates are still unverified and the feature is deferred. |
+| <a name="k7"></a>K7 - Incorrect annual allocations could give employees the wrong entitlement. | Medium / High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). | The figures are provisional; no balance tests have run. |
+| <a name="k8"></a>K8 - Learning unfamiliar libraries could delay delivery. | Medium / Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). | The builds passed ([QA41](#qa41)), but maintenance still requires familiarity with the stack. |
+| <a name="k9"></a>K9 - Too little time for QA could leave defects undetected. | Medium / High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). | The [candidate checklist](#risk-review-and-release-gate) is not complete. |
+| <a name="k10"></a>K10 - Outdated documentation could mislead reviewers about setup or delivered features. | Medium / High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). | Final reconciliation is outstanding. |
+| <a name="k11"></a>K11 - If the candidate cannot explain AI-generated code, they may struggle to maintain it or change it during the interview. | Medium / High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). | The contribution record is not evidence of candidate understanding. |
 
 <a name="k3--authentication-and-authorization"></a>
 
-#### [K3](#k3) — Authentication and authorisation
+<a name="k3--authentication-and-authorisation"></a>
+
+#### [K3](#k3) - Authentication and authorisation
 
 These sub-risks cover [authentication (#8)](#issue-8-authentication-verification), [employee leave endpoints (#9)](#issue-9-employee-request-verification), [manager endpoints (#10)](#issue-10-manager-endpoint-verification) and [#12 evidence](#issue-12-frontend-authentication-verification). Ratings refer to the assessment environment. Role checks determine which actions an account may perform. Ownership checks restrict which records an employee can use. Ratings show likelihood first, then impact. These are possible failures, not [confirmed defects](#10-defects-fixes-and-retests).
 
@@ -477,25 +479,25 @@ Related delivery controls: [K1](#k1) limits [#8](https://github.com/aspyring/lea
 
 [K10](#k10) was mitigated for this increment by reconciling setup, [F1](#f1), [F7](#f7) and evidence; final documentation and full workflow QA remain open.
 
-**[#13](https://github.com/aspyring/leave/issues/13) risk review** ([#13 evidence](#issue-13-employee-frontend-verification)): [K3](#k3) ([K3.4](#k3-4), [K3.5](#k3-5), [K3.8](#k3-8), [K3.10](#k3-10), [K3.11](#k3-11)) — role guard, identity-keyed views, aborted stale reads, immediate reauthentication on 401 and a three-field POST support server authorisation. Cookies remain shared across ports; use separate profiles. Already rendered data can lag another tab’s session change until revalidation.
+**[#13](https://github.com/aspyring/leave/issues/13) risk review** ([#13 evidence](#issue-13-employee-frontend-verification)): [K3](#k3) ([K3.4](#k3-4), [K3.5](#k3-5), [K3.8](#k3-8), [K3.10](#k3-10), [K3.11](#k3-11)) - role guard, identity-keyed views, aborted stale reads, immediate reauthentication on 401 and a three-field POST support server authorisation. Cookies remain shared across ports; use separate profiles. Already rendered data can lag another tab’s session change until revalidation.
 
-[K4.1](#k4-1) — disable duplicate submits and never replay an ambiguous write automatically. A refresh can race a still-running transaction; a repeated submission is not guaranteed to have the same effect as one submission.
+[K4.1](#k4-1) - disable duplicate submits and never replay an ambiguous write automatically. A refresh can race a still-running transaction; a repeated submission is not guaranteed to have the same effect as one submission.
 
-[K6.1](#k6-1) — compare calendar dates with today in Mauritius and display saved days, not an estimate; device-clock drift remains possible.
+[K6.1](#k6-1) - compare calendar dates with today in Mauritius and display saved days, not an estimate; device-clock drift remains possible.
 
-[K9](#k9) — sampled keyboard and width checks are not a full accessibility audit.
+[K9](#k9) - sampled keyboard and width checks are not a full accessibility audit.
 
-[K1](#k1), [K10](#k10), [K11](#k11) — keep adjacent work separate, record actual browser coverage and retain candidate review.
+[K1](#k1), [K10](#k10), [K11](#k11) - keep adjacent work separate, record actual browser coverage and retain candidate review.
 
-**[#14](https://github.com/aspyring/leave/issues/14) risk review** ([#14 evidence](#issue-14-manager-frontend-verification)): [K3](#k3) ([K3.4](#k3-4), [K3.5](#k3-5), [K3.7](#k3-7), [K3.8](#k3-8), [K3.10](#k3-10), [K3.11](#k3-11)) — the existing role guard and identity-keyed layout isolate the queue. Reads are cancelled on view changes; POSTs carry the reviewed version and only a rejection adds a reason. The API still enforces access. Shared-host cookies, cross-tab revalidation delay and the [accepted replay window](#k3-6) remain.
+**[#14](https://github.com/aspyring/leave/issues/14) risk review** ([#14 evidence](#issue-14-manager-frontend-verification)): [K3](#k3) ([K3.4](#k3-4), [K3.5](#k3-5), [K3.7](#k3-7), [K3.8](#k3-8), [K3.10](#k3-10), [K3.11](#k3-11)) - the existing role guard and identity-keyed layout isolate the queue. Reads are cancelled on view changes; POSTs carry the reviewed version and only a rejection adds a reason. The API still enforces access. Shared-host cookies, cross-tab revalidation delay and the [accepted replay window](#k3-6) remain.
 
-[K5](#k5) and [K4.1](#k4-1) — a confirmed decision uses the opened detail, not the list or a later refetch. The dialog blocks repeat actions during the write. A conflict or uncertain outcome discards confirmation and reloads the queue; another POST requires fresh detail and explicit confirmation. A read may race a late commit; the server lock and version check, not the disabled button, prevent two decisions.
+[K5](#k5) and [K4.1](#k4-1) - a confirmed decision uses the opened detail, not the list or a later refetch. The dialog blocks repeat actions during the write. A conflict or uncertain outcome discards confirmation and reloads the queue; another POST requires fresh detail and explicit confirmation. A read may race a late commit; the server lock and version check, not the disabled button, prevent two decisions.
 
-[K6.1](#k6-1) — render persisted days and ISO dates, with Mauritius timestamps.
+[K6.1](#k6-1) - render persisted days and ISO dates, with Mauritius timestamps.
 
-[K9](#k9) — the keyboard and contrast samples do not constitute an accessibility audit.
+[K9](#k9) - the keyboard and contrast samples do not constitute an accessibility audit.
 
-[K1](#k1), [K10](#k10), [K11](#k11) — keep history and balance work separate, retain evidence and require candidate review.
+[K1](#k1), [K10](#k10), [K11](#k11) - keep history and balance work separate, retain evidence and require candidate review.
 
 **[#15](https://github.com/aspyring/leave/issues/15) risk review** ([evidence](#issue-15-cancellation-verification)).
 
@@ -931,11 +933,15 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 
 **18 December 2026.** The candidate personally performed the two checks below. These results are separate from the agent-executed regression and historical verification.
 
-#### Candidate manual QA — data persistence
+<a name="candidate-manual-qa--data-persistence"></a>
+
+#### Candidate manual QA - data persistence
 
 **Pass** ([QA9](#qa9), [NFR-03](#nfr-03)). The candidate confirmed the running PostgreSQL container used the persistent named volume `leave_postgres-data`, ran `docker compose restart`, then ran `docker compose down` followed by `docker compose up -d`. Existing leave requests, statuses, durations, rejection reasons and decision timestamps remained unchanged. Employee and manager accounts remained functional, and the manager pending queue remained correct. No data loss was observed.
 
-#### Candidate manual QA — multi-tab authentication
+<a name="candidate-manual-qa--multi-tab-authentication"></a>
+
+#### Candidate manual QA - multi-tab authentication
 
 **Pass** ([QA48](#qa48), [FR-01](#fr-01), browser UI coverage related to [NFR-04](#nfr-04)). The candidate signed in as an employee in one tab, then signed out and signed in as a manager in another tab in the same browser profile. On returning to the original tab, the candidate saw the login page instead of the previous employee dashboard. No stale employee dashboard exposure was observed. Direct API authorisation was not exercised during this check.
 
@@ -1088,7 +1094,7 @@ No runtime defect was observed in the final verification. The 409 overlap is dis
 
 ### Issue [#10](https://github.com/aspyring/leave/issues/10) manager endpoint verification
 
-**2026-12-18 (Mauritius)** — [#10](https://github.com/aspyring/leave/issues/10), [contracts and manual steps](#manager-requests-api). Base [`10144d0`](https://github.com/aspyring/leave/commit/10144d0) (merged [#9](https://github.com/aspyring/leave/issues/9)); queue [`e8bbe1d`](https://github.com/aspyring/leave/commit/e8bbe1d), decisions [`c47eba8`](https://github.com/aspyring/leave/commit/c47eba8), concurrency [`5e1b77b`](https://github.com/aspyring/leave/commit/5e1b77b), safe logging [`a27f60c`](https://github.com/aspyring/leave/commit/a27f60c), security tests [`d821f6e`](https://github.com/aspyring/leave/commit/d821f6e). No migration, seed or package changes.
+**2026-12-18 (Mauritius)** - [#10](https://github.com/aspyring/leave/issues/10), [contracts and manual steps](#manager-requests-api). Base [`10144d0`](https://github.com/aspyring/leave/commit/10144d0) (merged [#9](https://github.com/aspyring/leave/issues/9)); queue [`e8bbe1d`](https://github.com/aspyring/leave/commit/e8bbe1d), decisions [`c47eba8`](https://github.com/aspyring/leave/commit/c47eba8), concurrency [`5e1b77b`](https://github.com/aspyring/leave/commit/5e1b77b), safe logging [`a27f60c`](https://github.com/aspyring/leave/commit/a27f60c), security tests [`d821f6e`](https://github.com/aspyring/leave/commit/d821f6e). No migration, seed or package changes.
 
 | Check | Observed result |
 |---|---|
@@ -1234,7 +1240,7 @@ The UI treated a simulated 500 as an uncertain outcome, not a conflict. When the
 
 ### Issue [#16](https://github.com/aspyring/leave/issues/16) decision metadata verification
 
-2026-12-18 — [#16](https://github.com/aspyring/leave/issues/16) depends on [#10](https://github.com/aspyring/leave/issues/10) and [#13](https://github.com/aspyring/leave/issues/13). Earlier [#10](https://github.com/aspyring/leave/issues/10) and [#14](https://github.com/aspyring/leave/issues/14) evidence covered storage and employee retrieval. The manager saw only a status notification. At [`df18436`](https://github.com/aspyring/leave/commit/df18436) the manager also sees the validated POST response using the employee detail component. This is a confirmation, not [FR-10](#fr-10) history. A lost response cannot be reconstructed from the pending queue.
+2026-12-18 - [#16](https://github.com/aspyring/leave/issues/16) depends on [#10](https://github.com/aspyring/leave/issues/10) and [#13](https://github.com/aspyring/leave/issues/13). Earlier [#10](https://github.com/aspyring/leave/issues/10) and [#14](https://github.com/aspyring/leave/issues/14) evidence covered storage and employee retrieval. The manager saw only a status notification. At [`df18436`](https://github.com/aspyring/leave/commit/df18436) the manager also sees the validated POST response using the employee detail component. This is a confirmation, not [FR-10](#fr-10) history. A lost response cannot be reconstructed from the pending queue.
 
 **Fresh evidence on isolated synthetic data.**
 
@@ -1399,7 +1405,7 @@ These are historical entries. A pending review describes the situation at that s
 
 ## 13. System design
 
-**System design complete — all four design deliverables reviewed and confirmed; not implementation evidence.** The four design deliverables, in order, are the use case, entity relationship (ER), class and data flow diagrams. The diagrams describe the approved design, including conditional features.
+**System design complete - all four design deliverables reviewed and confirmed; not implementation evidence.** The four design deliverables, in order, are the use case, entity relationship (ER), class and data flow diagrams. The diagrams describe the approved design, including conditional features.
 
 The standalone state diagram was removed at the candidate's request [#4](https://github.com/aspyring/leave/issues/4#event-39762720395); the [business rules](#34-proposed-rules), lifecycle constraints and their QA checks remain unchanged. The candidate has confirmed the ER, class and data flow design choices in [D37](#d37)–[D49](#d49).
 
@@ -1471,7 +1477,7 @@ Keep this model consistent with the [requirements](#39-requirements), [journey](
 
 ### 13.2 Entity relationship diagram
 
-**Relational model — candidate-approved design choices.** This is a target schema, not an existing EF Core migration. The model covers the agreed scope, including the optional balance and holiday features, without requiring those features for the core workflow. See the [use cases](#131-use-case-diagram), [business rules](#34-proposed-rules) and [requirements](#39-requirements).
+**Relational model - candidate-approved design choices.** This is a target schema, not an existing EF Core migration. The model covers the agreed scope, including the optional balance and holiday features, without requiring those features for the core workflow. See the [use cases](#131-use-case-diagram), [business rules](#34-proposed-rules) and [requirements](#39-requirements).
 
 ```mermaid
 erDiagram
@@ -1581,7 +1587,7 @@ When optional functionality is deferred, omit its table/behaviour where appropri
 
 ### 13.3 Class diagram
 
-**Logical class model — candidate-approved boundaries ([D42](#d42)–[D45](#d45)).** This is a design view of the ASP.NET Core backend, not an inventory of implemented classes. It follows [D26](#d26), the approved [ER model](#132-entity-relationship-diagram), and the [use case traceability](#use-case-traceability). Controller/service boundaries are confirmed; exact class and operation names, signatures and endpoints remain implementation details. No additional tables or functional requirements are introduced.
+**Logical class model - candidate-approved boundaries ([D42](#d42)–[D45](#d45)).** This is a design view of the ASP.NET Core backend, not an inventory of implemented classes. It follows [D26](#d26), the approved [ER model](#132-entity-relationship-diagram), and the [use case traceability](#use-case-traceability). Controller/service boundaries are confirmed; exact class and operation names, signatures and endpoints remain implementation details. No additional tables or functional requirements are introduced.
 
 #### Backend class relationships
 
@@ -1758,7 +1764,7 @@ DTOs are separate from EF entities. The following are illustrative contracts, no
 
 ### 13.4 Data flow diagram
 
-**Approved logical data flow — candidate confirmed [D46](#d46)–[D49](#d49).** The diagrams describe movement of data, not a state diagram or an API route inventory. They follow the [use case model](#131-use-case-diagram), [ER model](#132-entity-relationship-diagram) and approved [class model](#133-class-diagram). Existing requirements and feature priorities remain unchanged. The transport/security choices below refine [D11](#d11), [D15](#d15)–[D17](#d17) and are confirmed in [D46](#d46)–[D49](#d49).
+**Approved logical data flow - candidate confirmed [D46](#d46)–[D49](#d49).** The diagrams describe movement of data, not a state diagram or an API route inventory. They follow the [use case model](#131-use-case-diagram), [ER model](#132-entity-relationship-diagram) and approved [class model](#133-class-diagram). Existing requirements and feature priorities remain unchanged. The transport/security choices below refine [D11](#d11), [D15](#d15)–[D17](#d17) and are confirmed in [D46](#d46)–[D49](#d49).
 
 #### Context diagram (level 0)
 
@@ -1782,7 +1788,9 @@ flowchart LR
 
 PostgreSQL and Next.js are inside the system boundary at this level. Guest is an unauthenticated actor, not a stored role.
 
-#### Level 1 — logical data flows
+<a name="level-1--logical-data-flows"></a>
+
+#### Level 1 - logical data flows
 
 ```mermaid
 flowchart TB
@@ -1875,13 +1883,13 @@ These flows describe the approved design. In the MVP, only cancellation is avail
 
 | Flow | Data and processing | Result / failure behaviour | Traceability |
 |---|---|---|---|
-| <a name="f1"></a>F1 — Sign in and restore session | The guest sends credentials directly to the API with the required origin and header. AuthService checks the password hash. ASP.NET Core sets the HttpOnly JWT cookie. On reload, the browser uses the cookie to retrieve safe account details. | Successful sign-in opens the correct dashboard. Invalid credentials do not start a session. Expiry requires a new sign-in. | [FR-01](#fr-01), [NFR-04](#nfr-04), [QA10](#qa10), [QA34](#qa34), [QA35](#qa35) |
-| <a name="f2"></a>F2 — Employee submission | The browser sends the type, dates and optional day part. The API identifies the employee. Within one transaction, the service locks the employee row, validates the current data, calculates the duration and reserves days if balances are enabled. | The API saves the Pending request and returns its DTO. Invalid input or conflicts leave no partial changes. | [FR-02](#fr-02), [FR-07](#fr-07), [FR-08](#fr-08), [QA1](#qa1), [QA17](#qa17), [QA20](#qa20), [QA39](#qa39) |
-| <a name="f3"></a>F3 — Manager review and decision | The manager reviews the Pending request and submits that version with the decision. Rejection requires a reason. The service locks the employee row, checks the state and version again and records the manager and UTC time. Only rejection would restore a balance. | The API commits one decision or returns 409 for a stale or final request. It cannot apply the same decision or balance change twice. | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05), [QA2](#qa2), [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
-| <a name="f4"></a>F4 — Employee returns later | The employee signs in again if necessary. The API retrieves only that employee’s requests, with saved outcomes and any available balances. | The UI shows saved values without exposing other employees’ records. | [FR-03](#fr-03), [QA5](#qa5), [QA9](#qa9), [QA2](#qa2), [QA3](#qa3) |
-| <a name="f5"></a>F5 — Cancel or edit | The owner asks to cancel or, if available, edit a request. The service locks the employee row, checks that the request is Pending and validates any edit. Any balance adjustment or restoration belongs to the same transaction. | The API returns the updated DTO and version or rejects the change without modifying the record. | [FR-06](#fr-06), [FR-11](#fr-11), [QA15](#qa15), [QA23](#qa23), [QA24](#qa24) |
-| <a name="f6"></a>F6 — Optional read flows | Employees would see their yearly allocations. Managers would see the shared decision history. The backend would check roles and ownership. | The UI would handle loading, empty results and errors using safe DTOs. A manager could not select an employee for a separate history view. | [FR-08](#fr-08), [FR-10](#fr-10), [QA19](#qa19), [QA12](#qa12), [QA38](#qa38), [QA46](#qa46) |
-| <a name="f7"></a>F7 — Sign out and error recovery | A CSRF-protected POST to the API clears the cookie. For failed changes, the UI uses ProblemDetails or a safe connection error and clears or refreshes the affected view. A conflict requires a new review rather than an automatic retry. | Response bodies and logs must not expose JWTs or secrets. The API uses 401, 403 or 409 as appropriate and returns safe server errors. | [FR-01](#fr-01), [NFR-12](#nfr-12), [QA34](#qa34), [QA35](#qa35), [QA45](#qa45), [QA47](#qa47) |
+| <a name="f1"></a>F1 - Sign in and restore session | The guest sends credentials directly to the API with the required origin and header. AuthService checks the password hash. ASP.NET Core sets the HttpOnly JWT cookie. On reload, the browser uses the cookie to retrieve safe account details. | Successful sign-in opens the correct dashboard. Invalid credentials do not start a session. Expiry requires a new sign-in. | [FR-01](#fr-01), [NFR-04](#nfr-04), [QA10](#qa10), [QA34](#qa34), [QA35](#qa35) |
+| <a name="f2"></a>F2 - Employee submission | The browser sends the type, dates and optional day part. The API identifies the employee. Within one transaction, the service locks the employee row, validates the current data, calculates the duration and reserves days if balances are enabled. | The API saves the Pending request and returns its DTO. Invalid input or conflicts leave no partial changes. | [FR-02](#fr-02), [FR-07](#fr-07), [FR-08](#fr-08), [QA1](#qa1), [QA17](#qa17), [QA20](#qa20), [QA39](#qa39) |
+| <a name="f3"></a>F3 - Manager review and decision | The manager reviews the Pending request and submits that version with the decision. Rejection requires a reason. The service locks the employee row, checks the state and version again and records the manager and UTC time. Only rejection would restore a balance. | The API commits one decision or returns 409 for a stale or final request. It cannot apply the same decision or balance change twice. | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05), [QA2](#qa2), [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
+| <a name="f4"></a>F4 - Employee returns later | The employee signs in again if necessary. The API retrieves only that employee’s requests, with saved outcomes and any available balances. | The UI shows saved values without exposing other employees’ records. | [FR-03](#fr-03), [QA5](#qa5), [QA9](#qa9), [QA2](#qa2), [QA3](#qa3) |
+| <a name="f5"></a>F5 - Cancel or edit | The owner asks to cancel or, if available, edit a request. The service locks the employee row, checks that the request is Pending and validates any edit. Any balance adjustment or restoration belongs to the same transaction. | The API returns the updated DTO and version or rejects the change without modifying the record. | [FR-06](#fr-06), [FR-11](#fr-11), [QA15](#qa15), [QA23](#qa23), [QA24](#qa24) |
+| <a name="f6"></a>F6 - Optional read flows | Employees would see their yearly allocations. Managers would see the shared decision history. The backend would check roles and ownership. | The UI would handle loading, empty results and errors using safe DTOs. A manager could not select an employee for a separate history view. | [FR-08](#fr-08), [FR-10](#fr-10), [QA19](#qa19), [QA12](#qa12), [QA38](#qa38), [QA46](#qa46) |
+| <a name="f7"></a>F7 - Sign out and error recovery | A CSRF-protected POST to the API clears the cookie. For failed changes, the UI uses ProblemDetails or a safe connection error and clears or refreshes the affected view. A conflict requires a new review rather than an automatic retry. | Response bodies and logs must not expose JWTs or secrets. The API uses 401, 403 or 409 as appropriate and returns safe server errors. | [FR-01](#fr-01), [NFR-12](#nfr-12), [QA34](#qa34), [QA35](#qa35), [QA45](#qa45), [QA47](#qa47) |
 
 #### DFD implementation and verification gate
 
