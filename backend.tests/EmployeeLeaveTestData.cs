@@ -1,0 +1,65 @@
+﻿using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Net.Http.Headers;
+using System.Net.Http.Json;
+using Leave.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Leave.Api.Tests;
+
+internal static class EmployeeLeaveTestData
+{
+    public const string Route = "/api/employee/requests";
+    public static readonly DateTimeOffset Now = new(2027, 2, 1, 12, 0, 0, TimeSpan.Zero);
+
+    public static async Task<HttpClient> SignInAsync(ApiFixture fixture, string account)
+    {
+        var client = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var login = await AuthTests.LoginAsync(client, $"{account}@example.test", ApiFixture.DemoPassword);
+        login.EnsureSuccessStatusCode();
+        var cookie = SetCookieHeaderValue.Parse(AuthTests.AssertCookie(login, secure: false));
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookie.Name}={cookie.Value}");
+        return client;
+    }
+
+    public static Task<HttpResponseMessage> SubmitAsync(HttpClient client, object input) =>
+        AuthTests.SendPostAsync(client, Route, JsonContent.Create(input));
+
+    public static object Submission(string start, string end, string type = "Annual") =>
+        new { leaveTypeCode = type, startDate = start, endDate = end };
+
+    public static async Task<long> SeedAsync(ApiFixture fixture, DateOnly start, DateOnly end,
+        LeaveStatus status = LeaveStatus.Pending, string account = "employee1")
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var employeeId = await database.Users.Where(user => user.Email == account + "@example.test")
+            .Select(user => user.Id).SingleAsync();
+        var decided = status is LeaveStatus.Approved or LeaveStatus.Rejected;
+        var request = new LeaveRequest
+        {
+            EmployeeId = employeeId,
+            LeaveTypeCode = "Annual",
+            StartDate = start,
+            EndDate = end,
+            DaysTaken = 1,
+            Status = status,
+            DecidedById = decided ? await database.Users.Where(user => user.Role == UserRole.Manager)
+                .Select(user => user.Id).SingleAsync() : null,
+            DecidedAt = decided ? Now.UtcDateTime : null,
+            RejectionReason = status == LeaveStatus.Rejected ? "Synthetic test outcome" : null,
+            CreatedAt = Now.UtcDateTime,
+            UpdatedAt = Now.UtcDateTime
+        };
+        database.LeaveRequests.Add(request);
+        await database.SaveChangesAsync();
+        return request.Id;
+    }
+
+    public static async Task<LeaveRequest[]> ReadDatabaseAsync(ApiFixture fixture)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().LeaveRequests
+            .AsNoTracking().OrderBy(request => request.Id).ToArrayAsync();
+    }
+}

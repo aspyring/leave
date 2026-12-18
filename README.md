@@ -19,6 +19,7 @@ A leave-management app where an employee requests time off, a manager approves o
 
 1. [Product summary](#1-product-summary)
 2. [Setup guide](#2-setup-guide)
+   - [Employee requests API](#employee-requests-api)
 3. [Plan](#3-plan)
    - [Verification plan](#37-verification-plan)
    - [Definition of Done](#definition-of-done)
@@ -148,6 +149,34 @@ Invoke-WebRequest "$api/api/auth/logout" -Method Post -Headers $headers -WebSess
 ```
 
 Repeat with the manager and confirm `/api/auth/me` returns 401 after logout. Omit either CSRF header on an unsafe request and expect 403. Do not print cookie values or dump the jar as QA evidence.
+
+### Employee requests API
+
+[Issue #9](https://github.com/aspyring/leave/issues/9) uses the existing Employee policy and API-owned cookie. The employee ID comes from the validated JWT subject, never from request data.
+
+| Endpoint | Success |
+|---|---|
+| `POST /api/employee/requests` | 201 with the saved request and a detail `Location` header |
+| `GET /api/employee/requests` | 200 with only the signed-in employee's requests, newest first (ID breaks timestamp ties); `[]` if empty |
+| `GET /api/employee/requests/{id}` | 200 for an owned request; the same 404 for a missing or foreign-owned ID |
+
+POST accepts only `leaveTypeCode` (`Annual` or `Sick`), `startDate` and `endDate` (ISO `yyyy-MM-dd`). The API rejects unknown JSON properties, invalid dates, a start before today in Mauritius, cross-year ranges, date sentinels that Npgsql represents as infinity, and ranges with no weekdays (400). It stores the inclusive Monday–Friday count, `Pending`, `FullDay`, version 1 and UTC timestamps. Responses contain the request ID, type code, dates, day part, persisted duration/status, timestamps, version and any saved decision fields (`decidedById`, `decidedAt`, `rejectionReason`); they omit the employee ID and credentials.
+
+Overlap is checked across leave types against the employee's Pending or Approved calendar ranges, including a shared weekend date (409). Rejected and Cancelled rows do not block submission. The API locks that employee's user row with parameterized `FOR UPDATE` inside a Read Committed transaction. The separate post-lock query sees the previous writer's commit. Account role, date and overlap checks run inside the transaction, and 201 is returned only after commit. No schema changes or automatic transaction retries were added.
+
+The API retains `Cache-Control: no-store` and ProblemDetails. Unsafe requests require the configured Origin and `X-CSRF-Protection: 1` before role checks (invalid CSRF: 403; valid CSRF but missing session: 401; manager: 403). Database failures are not overlap conflicts. Use a distinct cookie jar per signed-in role.
+
+**Manual API and database check:** Use a separate Compose project and volume for verification. Copy the example environment configuration with fresh local secrets and override frontend/backend port lists to unused loopback ports; set `FRONTEND_ORIGIN`, `NEXT_PUBLIC_API_BASE_URL` and the client URLs to match. Do not publish PostgreSQL. After the sign-in commands above for Employee 1, submit a future Friday–Monday in the same year (replace example dates if in the past):
+
+```powershell
+$requests = "$api/api/employee/requests"
+$body = @{ leaveTypeCode = 'Annual'; startDate = '2027-02-05'; endDate = '2027-02-08' } | ConvertTo-Json
+$created = Invoke-RestMethod $requests -Method Post -ContentType 'application/json' -Headers $headers -Body $body -WebSession $leaveSession
+Invoke-RestMethod "$requests/$($created.id)" -WebSession $leaveSession
+Invoke-RestMethod $requests -WebSession $leaveSession
+```
+
+Confirm two days, Pending and version 1. Repeat list/detail as Employee 2; confirm no foreign rows and 404 on the copied ID. Try manager POST, missing/incorrect dates, an active overlap and missing CSRF. Inspect the rows with `docker compose exec db psql` using the same isolated project/config and its configured database user/name. Compare owner, dates, duration, status and version before and after `docker compose down` / `up -d` without deleting volumes. Sign in again and compare the saved detail. Do not save cookies, JWTs or login inputs as evidence.
 
 ### Stop and reset
 
@@ -302,9 +331,9 @@ Risk ratings are qualitative planning estimates (not measured probabilities). De
 | <a id="k1"></a>K1 | Time runs out | High | High | Deliver Must-have requirements first; defer optional scope explicitly. See [priorities](#35-priorities). |
 | <a id="k2"></a>K2 | Docker setup fails on a clean checkout | Medium | High | Establish Compose early; repeat the clean-clone check ([QA26](#qa26)). |
 | <a id="k3"></a>K3 | Authentication or authorization vulnerabilities | Medium | High | Enforce backend role and ownership checks, secure cookies and CSRF protection; see [authentication sub-risks](#k3--authentication-and-authorization) and [NFR-04](#nfr-04). |
-| K4 | Concurrent requests corrupt balances or create overlaps | Medium | High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). |
+| <a id="k4"></a>K4 | Concurrent requests corrupt balances or create overlaps | Medium | High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). |
 | K5 | Manager decides on stale request details | Medium | High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). |
-| K6 | Incorrect holiday calculations | Medium | Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). |
+| <a id="k6"></a>K6 | Incorrect holiday calculations | Medium | Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). |
 | K7 | Incorrect annual allocations | Medium | High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). |
 | <a id="k8"></a>K8 | Unfamiliar libraries slow delivery | Medium | Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). |
 | <a id="k9"></a>K9 | Insufficient QA time | Medium | High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). |
@@ -313,7 +342,7 @@ Risk ratings are qualitative planning estimates (not measured probabilities). De
 
 #### K3 — Authentication and authorization
 
-These sub-risks track [issue #8](https://github.com/aspyring/leave/issues/8). Likelihood/impact refer to the assessment environment; status is based on the [verification record](#issue-8-authentication-verification). Role policies support [R1](#r1) and [R8](#r8); [R15](#r15) ownership still requires endpoint-level checks in [#9](https://github.com/aspyring/leave/issues/9).
+These sub-risks cover [authentication (#8)](#issue-8-authentication-verification) and [employee leave endpoints (#9)](#issue-9-employee-request-verification). Ratings refer to the assessment environment. Role checks and endpoint ownership are distinct controls.
 
 | ID | Risk | Likelihood/impact | Mitigation and residual risk | Traceability | Status |
 |---|---|---|---|---|---|
@@ -323,11 +352,22 @@ These sub-risks track [issue #8](https://github.com/aspyring/leave/issues/8). Li
 | <a id="k3-4"></a>K3.4 | Expired JWT accepted within clock skew | Medium/High | Enforce UTC expiry with no grace; test exact boundary. Hosts still need synchronized clocks. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA10](#qa10), [QA34](#qa34) | Verified: before, at and after expiry |
 | <a id="k3-5"></a>K3.5 | CSRF and authentication error precedence | Medium/High | Check Origin/header before authentication; reject without mutation. This does not defend against trusted-origin XSS. | [D46](#d46), [D48](#d48); [FR-01](#fr-01), [NFR-04](#nfr-04), [NFR-12](#nfr-12); [QA35](#qa35), [QA45](#qa45) | Verified: login/logout and test mutation |
 | <a id="k3-6"></a>K3.6 | Copied token remains usable after logout | Low/High | Delete the matching cookie and bound lifetime. Replay until expiry is accepted under D16. | [D16](#d16), [D47](#d47); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA34](#qa34) | Verified deletion; accepted replay window |
-| <a id="k3-7"></a>K3.7 | Stale role claims | Low/High | Compare current-user role with database role on bootstrap. Other endpoints can still trust stale claims until expiry. | [D11](#d11), [D16](#d16), [D42](#d42); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA4](#qa4), [QA34](#qa34) | Verified bootstrap; accepted stateless window |
+| <a id="k3-7"></a>K3.7 | Stale role claims | Low/High | Compare current-user role with database role on bootstrap. Other endpoints can still trust stale claims until expiry. | [D11](#d11), [D16](#d16), [D42](#d42); [FR-01](#fr-01), [NFR-04](#nfr-04); [QA4](#qa4), [QA34](#qa34) | Verified bootstrap in #8; accepted stateless window. #9 rejects stale Employee claims on POST by checking the locked role; read-side window verified and retained. |
 | <a id="k3-8"></a>K3.8 | Cookies shared across ports on a host | Medium/Medium | Use consistent hostname/scheme, `/api` path and loopback-only bindings. Path and port do not isolate cookies. | [D46](#d46), [D47](#d47), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA26](#qa26), [QA34](#qa34), [QA35](#qa35) | Verified loopback and browser transport; shared host scope remains |
 | <a id="k3-9"></a>K3.9 | Public demo credentials and repeated guesses | Medium/High | Local synthetic users only; generic failures. Production must not reuse seeded demo accounts; throttling deferred. | [D17](#d17), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) | Verified seeding and generic errors; throttling deferred |
+| <a id="k3-10"></a>K3.10 | Cross-employee disclosure | Medium/High | Apply the JWT subject predicate in every employee read; make missing and foreign IDs indistinguishable. Future endpoints must apply their own ownership checks. | [D11](#d11), [D37](#d37), [D42](#d42), [D45](#d45); [FR-03](#fr-03), [NFR-04](#nfr-04), [R15](#r15); [QA5](#qa5) | Implemented and verified by isolated API/DB tests and direct API calls |
+| <a id="k3-11"></a>K3.11 | Client-controlled business fields | Medium/High | Reject unmapped submission properties; construct the entity from the verified subject and server values. Future DTO changes need the same checks. | [D26](#d26), [D42](#d42), [D43](#d43); [FR-02](#fr-02), [NFR-04](#nfr-04), [NFR-07](#nfr-07); [R8](#r8), R19; [QA1](#qa1), [QA7](#qa7), [QA45](#qa45) | Implemented and verified by overposting tests and saved-row comparison |
 
 Related delivery controls: [K1](#k1) limits #8 to backend auth; [K2](#k2) covers reviewer key setup and Compose startup; [K8](#k8) favours framework primitives; [K9](#k9) pairs changes with incremental tests; [K10](#k10) reconciles contracts and evidence here; [K11](#k11) records AI contributions and interview rationale.
+
+#### Issue #9 transaction and date sub-risks
+
+| ID | Risk | Likelihood/impact | Mitigation and residual risk | Traceability | Status |
+|---|---|---|---|---|---|
+| <a id="k4-1"></a>K4.1 | Lock timeout or partial failure (under [K4](#k4)) | Medium/High | Keep transactions short; keep the three-second command timeout; roll back on failure, do not blindly retry, and distinguish conflicts from infrastructure errors. Sustained contention can still return 500. Direct DB writes or a future writer skipping the shared employee lock can bypass overlap protection. | [D21](#d21), [D29](#d29), [D33](#d33); [NFR-05](#nfr-05), [NFR-12](#nfr-12); R5, R18; [QA33](#qa33), [QA39](#qa39), [QA45](#qa45) | Implemented and verified: coordinated lock wait, timeout, injected write failure and subsequent successful requests |
+| <a id="k6-1"></a>K6.1 | Incorrect weekday or business-date calculation (related to [K6](#k6); holiday risk unchanged) | Medium/High | Use a pure weekday calculator, a Mauritius business date from the injected clock and reject infinity sentinels. The app still depends on timezone data; holiday-aware counts are not delivered. | [D19](#d19), [D20](#d20), [D23](#d23), [D43](#d43); [FR-07](#fr-07), [NFR-07](#nfr-07); R6, R16, R17, R20; [QA16](#qa16), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) | Implemented and verified: weekday, boundary, controlled-clock and persisted-date tests |
+
+For #9, [K1](#k1) tracks scope pressure from neighboring issues (see the #18 clarification below). [K10](#k10) covers drift between the tracker, this README and local guidance: the repository-level instruction/context files were absent, so the available global instructions, historical context and approved design informed delivery. No historically removed files were restored. Parent risk titles and ratings are unchanged; [K5](#36-risks) remains unverified for manager decisions.
 
 ### 3.7 Verification plan
 
@@ -438,6 +478,8 @@ These requirements define the planned scope, not completed functionality. The as
 - If a feature is deferred, update the [plan changes](#38-changes-to-the-plan), [decision log](#4-decision-log), [shipped rules](#7-rules-and-assumptions) and [status and limitations](#11-status-and-limitations). Do not mark its QA as passed.
 
 ---
+
+**Issue #9 scope clarification (2026-12-18):** [#9](https://github.com/aspyring/leave/issues/9) implements authoritative backend weekday counts (FR-07, R6), because the request is stored with its duration. [#18](https://github.com/aspyring/leave/issues/18) retains frontend calculation, API/UI consistency and full [QA18](#qa18). No change to D1–D49, issue state or feature priorities.
 
 ## 4. Decision log
 
@@ -568,7 +610,10 @@ The [planned rules](#34-proposed-rules) and [requirements](#39-requirements) are
 |---|---|---|---|
 | R1 | | | |
 | R2 | | | |
-| R3 | | | |
+| R3 (leave type only) | Validate the Annual/Sick reference code; no balance check yet. | Submission API and FK | [QA1](#qa1), [QA7](#qa7) |
+| R5, R6, R16, R17, R20 | Reject past, overlapping active, zero-weekday and cross-year requests; use Mauritius business date, date-only values and UTC timestamps. Weekends excluded; public holidays are not. | Submission API and database constraints | [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| R8, R15 | Only employees can use employee endpoints, and only their own requests are returned. | API policy and owner-scoped queries | [QA5](#qa5), [QA11](#qa11) |
+| R18, R19 (creation) | Acquire employee lock before authoritative validation; atomically create Pending at version 1. | Submission API and PostgreSQL | [QA1](#qa1), [QA39](#qa39) |
 
 ---
 
@@ -619,24 +664,24 @@ Use the [requirements](#39-requirements) for acceptance criteria and the [verifi
 
 | ID | Scenario / preconditions | Steps / test data | Expected result | Actual result | Result | Evidence |
 |---|---|---|---|---|---|---|
-| <a id="qa1"></a>QA1 | Employee submits a valid request | Sign in as Employee 1 and submit a valid future request. | Pending request saved and shown in the employee's list | | Not tested | |
+| <a id="qa1"></a>QA1 | Employee submits a valid request | Sign in as Employee 1 and submit a valid future request. | Pending request saved and shown in the employee's list | Annual and sick POSTs returned Pending and were visible in the owner's API list and database; UI pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa2"></a>QA2 | Manager approves a pending request | Sign in as manager; approve the request; sign out and sign in as its owner. | Status Approved saved; employee sees it after signing in again | | Not tested | |
 | <a id="qa3"></a>QA3 | Manager rejects a pending request | Reject a second pending request with a reason; sign in as its owner. | Status Rejected with the reason saved and visible to the employee | | Not tested | |
 | <a id="qa4"></a>QA4 | Employee tries to approve or reject (direct API call) | Call the decision endpoint with an employee session cookie and valid CSRF Origin/header. | Forbidden; request status unchanged | | Not tested | |
-| <a id="qa5"></a>QA5 | Employee reads another employee's request (direct API call) | Use Employee 2 session cookie to retrieve Employee 1 request. | Forbidden or not found; no data returned | | Not tested | |
-| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | API 401 verified; frontend redirect pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
-| <a id="qa7"></a>QA7 | Invalid input (end before start, missing fields) | Submit missing fields and an end date before the start date. | Rejected with a clear message in the UI and an error from the API | | Not tested | |
+| <a id="qa5"></a>QA5 | Employee reads another employee's request (direct API call) | Use Employee 2 session cookie to retrieve Employee 1 request. | Forbidden or not found; no data returned | Employee 2 could not read Employee 1's row. Foreign and absent IDs returned equivalent 404 responses; foreign rows absent from list. | Pass | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa6"></a>QA6 | Call a protected endpoint without signing in | Open a protected browser route and call a protected API endpoint without a session or token. | Browser returns to login without exposing protected data; API returns 401 Unauthorized. | Employee API returned 401 for anonymous GET and valid-CSRF anonymous POST. Frontend redirect pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa7"></a>QA7 | Invalid input (end before start, missing fields) | Submit missing fields and an end date before the start date. | Rejected with a clear message in the UI and an error from the API | API rejected missing, malformed and backwards dates and unknown leave types without adding rows; UI pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa8"></a>QA8 | Decide a request that is already decided | Attempt a second decision on an approved or rejected request. | Blocked; status unchanged | | Not tested | |
-| <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | Seeded users and a directly inserted rejected request, including its decision fields, were unchanged. The API write path is not implemented. | Pass (database only) | [Issue #7 database verification](#issue-7-database-verification) |
-| <a id="qa10"></a>QA10 | Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies. | Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | All seeded accounts, bad credentials and invalid/expired tokens verified at the API; login UI pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
-| <a id="qa11"></a>QA11 | Manager submits leave | Call the employee submission endpoint with a manager session cookie and valid CSRF Origin/header. | Access is denied; no request is stored. | | Not tested | |
+| <a id="qa9"></a>QA9 | Restart containers without deleting volumes | Run docker compose down and up without deleting volumes; compare records. | Users and requests still present | API-created requests matched PostgreSQL before and after isolated Compose down/up without volume removal. Re-login returned the same detail. | Pass | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa10"></a>QA10 | Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies. | Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | Existing login/expiry regression passed; real leave APIs also rejected invalid and expired JWTs. Login UI pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa11"></a>QA11 | Manager submits leave | Call the employee submission endpoint with a manager session cookie and valid CSRF Origin/header. | Access is denied; no request is stored. | Manager POST with valid Origin/header returned 403 and added no row; manager GET was also forbidden. | Pass | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa12"></a>QA12 | Manager queue and history | Create requests as both employees; review as manager; decide one. | Both pending requests are visible; the decided request leaves the queue and, if history is delivered, appears there. | | Not tested | |
 | <a id="qa13"></a>QA13 | Rejection reason | Attempt rejection with missing, empty and whitespace-only reasons. | API rejects each attempt; request remains Pending. | | Not tested | |
 | <a id="qa14"></a>QA14 | Decision metadata | Approve and reject separate requests; inspect persisted data. | Correct manager identity and timestamp are stored for each decision. | | Not tested | |
 | <a id="qa15"></a>QA15 | Cancellation and ownership | Cancel own pending request; attempt cancellation by another employee and after a decision. | Only the owner of a pending request succeeds; terminal state remains unchanged. | | Not tested | |
-| <a id="qa16"></a>QA16 | Past dates | Submit a request starting before the current application date. | Request is rejected without persistence. | | Not tested | |
-| <a id="qa17"></a>QA17 | Overlaps | Submit overlapping pending and approved requests, including Friday–Sunday followed by Sunday–Monday (use working Friday and Monday); repeat against rejected/cancelled requests. See QA25 for half-day exceptions. | Active inclusive calendar-range overlaps are blocked even when only Sunday intersects; terminal rejected/cancelled requests do not block valid submissions. | | Not tested | |
-| <a id="qa18"></a>QA18 | Weekend calculation | Submit a Friday–Monday range without weekday holidays. | Two working days are calculated consistently by API and UI. | | Not tested | |
+| <a id="qa16"></a>QA16 | Past dates | Submit a request starting before the current application date. | Request is rejected without persistence. | Past dates returned 400 with no new request. | Pass | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa17"></a>QA17 | Overlaps | Submit overlapping pending and approved requests, including Friday–Sunday followed by Sunday–Monday (use working Friday and Monday); repeat against rejected/cancelled requests. See QA25 for half-day exceptions. | Active inclusive calendar-range overlaps are blocked even when only Sunday intersects; terminal rejected/cancelled requests do not block valid submissions. | PostgreSQL fixtures verified Pending/Approved blocking across types on a shared Sunday; Rejected/Cancelled did not block. No transition operation exercised; half days deferred. | Pass (full-day API) | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa18"></a>QA18 | Weekend calculation | Submit a Friday–Monday range without weekday holidays. | Two working days are calculated consistently by API and UI. | Friday–Monday stored and returned two days; frontend/API consistency pending #18. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa19"></a>QA19 | Balance lifecycle | Inspect both seeded balances; submit, approve, reject and cancel separate requests; exceed available balance. | Correct type is reserved; approval does not deduct again; rejection/cancellation restores once; excess is rejected. | | Not tested | |
 | <a id="qa20"></a>QA20 | Concurrent balance changes | Submit competing requests whose total exceeds the remaining balance; repeat restoration attempt. | No overspending or duplicate restoration; persisted balance is consistent. | | Not tested | |
 | <a id="qa21"></a>QA21 | Public holiday | Use a range containing a seeded weekday holiday in each of 2026 and 2027; compare the seeded dates with the verified official source. | Holiday is excluded from the working-day total. | | Not tested | |
@@ -651,19 +696,19 @@ Use the [requirements](#39-requirements) for acceptance criteria and the [verifi
 | <a id="qa30"></a>QA30 | Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure. | Controls remain accessible and feedback explains the state and next action. | | Not tested | |
 | <a id="qa31"></a>QA31 | Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR. | Required history and validation evidence are accessible. | | Not tested | |
 | <a id="qa32"></a>QA32 | Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence. | Required sections are complete; claims match observations and links resolve. | | Not tested | |
-| <a id="qa33"></a>QA33 | Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations. | Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | 42 authentication/infrastructure cases passed; ownership, concurrency and other leave cases pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
-| <a id="qa34"></a>QA34 | Session lifecycle and cookie policy | Sign in from the trusted frontend using direct credentialed requests; inspect API Set-Cookie flags, reload, sign out and retry protected routes. Test controlled expired/invalid JWT cookies, direct API login with a cookie jar and no-store on authenticated responses. | API owns cookie issuance/deletion; host-only, HttpOnly, SameSite=Lax, Path=/api, expiry at most one hour; Secure over HTTPS, local HTTP exception only. Reload retains valid session; logout/expiry require sign-in. No JWT in browser JavaScript, storage, JSON bodies, URLs or logs. | Cookie flags, expiry, cookie-only transport, direct browser reload and logout verified; frontend route flow and deployed TLS pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
-| <a id="qa35"></a>QA35 | Credentialed CORS and CSRF | Exercise trusted-origin OPTIONS preflight and legitimate login, mutation and logout using the required header. Try untrusted, missing, null and mismatched Origin, and missing/wrong header on unsafe requests (including login/logout); use direct API calls to verify server rejection independent of browser CORS. Inspect data before/after; verify GET/HEAD do not mutate business data. | Exact configured frontend origin is allowed with credentials; no wildcard credentialed access; preflight works without auth. Invalid unsafe requests return 403 without state change; trusted requests with valid credentials and required header succeed. | Auth and test-only mutation rejected without side effects; actual leave mutations pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
-| <a id="qa36"></a>QA36 | Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range. | API rejects each request; no request or balance change is persisted. | | Not tested | |
-| <a id="qa37"></a>QA37 | Cross-year request | Submit a range from December 2026 to January 2027 using a controlled date before the start; repeat for an edit if delivered. | Clear rejection; no request or balance change is persisted. | | Not tested | |
+| <a id="qa33"></a>QA33 | Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations. | Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | 107 tests passed: 13 pure calculator cases and 94 API/infrastructure cases. Leave coverage includes the real PostgreSQL transaction and visibility behavior; manager/optional cases pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa34"></a>QA34 | Session lifecycle and cookie policy | Sign in from the trusted frontend using direct credentialed requests; inspect API Set-Cookie flags, reload, sign out and retry protected routes. Test controlled expired/invalid JWT cookies, direct API login with a cookie jar and no-store on authenticated responses. | API owns cookie issuance/deletion; host-only, HttpOnly, SameSite=Lax, Path=/api, expiry at most one hour; Secure over HTTPS, local HTTP exception only. Reload retains valid session; logout/expiry require sign-in. No JWT in browser JavaScript, storage, JSON bodies, URLs or logs. | Sign-in, sign-out and no-store checked on real leave routes, alongside existing cookie regressions. Frontend route flow and deployment-level TLS pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa35"></a>QA35 | Credentialed CORS and CSRF | Exercise trusted-origin OPTIONS preflight and legitimate login, mutation and logout using the required header. Try untrusted, missing, null and mismatched Origin, and missing/wrong header on unsafe requests (including login/logout); use direct API calls to verify server rejection independent of browser CORS. Inspect data before/after; verify GET/HEAD do not mutate business data. | Exact configured frontend origin is allowed with credentials; no wildcard credentialed access; preflight works without auth. Invalid unsafe requests return 403 without state change; trusted requests with valid credentials and required header succeed. | Trusted and untrusted POST preflight and direct API CSRF cases verified for employee submission; invalid unsafe calls left rows unchanged and reads did not mutate. Future manager mutations pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa36"></a>QA36 | Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range. | API rejects each request; no request or balance change is persisted. | Weekend-only range rejected without a write; optional holiday-only check not run. | Pass (weekend API) | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa37"></a>QA37 | Cross-year request | Submit a range from December 2026 to January 2027 using a controlled date before the start; repeat for an edit if delivered. | Clear rejection; no request or balance change is persisted. | Cross-year creation rejected without a write with a controlled clock and direct API; edit not delivered. | Pass (creation) | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa38"></a>QA38 | Yearly balance isolation | With balances delivered, inspect both years and types; submit, approve, reject and cancel requests in each year; rerun seeding. If editing is delivered, move a pending request to another supported year and test insufficient destination balance. | Only the relevant allocation changes; no carry-over or duplicate seed; a valid edit transfers the reservation atomically and an invalid edit leaves both allocations unchanged. | | Not tested | |
-| <a id="qa39"></a>QA39 | Concurrent overlapping requests | Submit simultaneous overlapping requests for the same employee using different leave types; inspect database state. | At most one succeeds; no active overlap or partial balance update is persisted. | | Not tested | |
-| <a id="qa40"></a>QA40 | Mauritius date boundary and timestamp display | Freeze the clock at 20:30 UTC (00:30 next day in Mauritius); submit requests for the previous and current Mauritius dates using working-day fixtures; inspect stored dates and decision timestamps. | Previous local date is rejected; valid current local date is accepted; leave dates remain unchanged, timestamps persist in UTC and display in Mauritius time. | | Not tested | |
+| <a id="qa39"></a>QA39 | Concurrent overlapping requests | Submit simultaneous overlapping requests for the same employee using different leave types; inspect database state. | At most one succeeds; no active overlap or partial balance update is persisted. | PostgreSQL reported both writers waiting; same-employee overlapping submissions yielded one 201 and one 409 with one row. Compatible and different-employee cases also passed; balances not delivered. | Pass (requests) | [#9 evidence](#issue-9-employee-request-verification) |
+| <a id="qa40"></a>QA40 | Mauritius date boundary and timestamp display | Freeze the clock at 20:30 UTC (00:30 next day in Mauritius); submit requests for the previous and current Mauritius dates using working-day fixtures; inspect stored dates and decision timestamps. | Previous local date is rejected; valid current local date is accepted; leave dates remain unchanged, timestamps persist in UTC and display in Mauritius time. | At 20:30 UTC, previous Mauritius date rejected and current working date accepted. Date-only storage and UTC creation/update verified; decision timestamps and UI display pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa41"></a>QA41 | Version pinning and strict TypeScript | Inspect manifests, lockfiles, Docker image tags and TypeScript configuration; record runtime versions; run frontend type check and frontend/backend builds. | Compatible confirmed major versions are used; exact versions are recorded and pinned; no floating latest tags; strict type checking and builds succeed. | | Not tested | |
-| <a id="qa42"></a>QA42 | Layered backend review | Trace a request from controller through service to EF Core; inspect authorization, validation, transactions and DTO mapping. | HTTP concerns remain in the three role-separated controllers; the shared request service coordinates transactions, the calculator is pure, the optional balance helper uses the same scoped DbContext and transaction, and services use EF Core directly. No Next.js API forwarding, BFF, reverse proxy, authentication or core business rules; browser calls ASP.NET Core directly. | | Not tested | |
+| <a id="qa42"></a>QA42 | Layered backend review | Trace a request from controller through service to EF Core; inspect authorization, validation, transactions and DTO mapping. | HTTP concerns remain in the three role-separated controllers; the shared request service coordinates transactions, the calculator is pure, the optional balance helper uses the same scoped DbContext and transaction, and services use EF Core directly. No Next.js API forwarding, BFF, reverse proxy, authentication or core business rules; browser calls ASP.NET Core directly. | Employee controller, request service, pure calculator, scoped EF Core and direct API boundary reviewed; manager and frontend portions pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa43"></a>QA43 | Lightweight performance (Should) | Warm up local Compose; seed 1,000 synthetic requests; exercise representative API reads and writes with 10 concurrent authenticated users; time representative page loads. Record machine, workload, tool, sample count and timings. | API p95 at or below 500 ms; typical page loading within 2 seconds; no unexpected server errors. | | Not tested | |
 | <a id="qa44"></a>QA44 | Selected accessibility and responsive criteria | Inspect desktop/tablet layouts, keyboard traversal, visible focus, associated labels, contrast, text status indicators, error association and dialog focus. | Selected criteria in NFR-06 are met; no claim of full WCAG compliance. | | Not tested | |
-| <a id="qa45"></a>QA45 | Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events. | Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | Auth 400/401/403/500 and log redaction verified; leave errors, stale-state 409 and UI pending. | Partial | [#8 evidence](#issue-8-authentication-verification) |
+| <a id="qa45"></a>QA45 | Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events. | Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | Safe employee 400/401/403/404/409, controlled 500 and correlated structured logs verified. Manager stale-state and UI pending. | Partial | [#9 evidence](#issue-9-employee-request-verification) |
 | <a id="qa46"></a>QA46 | Role-specific navigation and focused views | Sign in as both roles; inspect default dashboard and links; visit the other role's protected route; check optional screens only when delivered. | Each role lands on its permitted dashboard with shared layout and relevant actions; forbidden routes cannot reveal protected data; optional screens match delivered scope. | | Not tested | |
 | <a id="qa47"></a>QA47 | Action feedback and confirmation | Exercise valid and invalid submission, edit if delivered, approve, reject and cancel; dismiss then confirm each terminal dialog; simulate slow response, API failure, stale version and session expiry. | Field errors and persistent failures are actionable; success toast and refreshed data match persistence; pending mutation controls prevent duplicate clicks; dismissing confirmations causes no mutation; conflict prompts review again; expiry explains reauthentication. | | Not tested | |
 
@@ -693,7 +738,20 @@ Verified 2026-12-18 (Mauritius) at implementation commit `8a63f5c`. The planned 
 | Clean clone ([QA26](#qa26)) | Copied the example configuration, generated fresh secrets, built and started the three services on separate alternate loopback ports with a new volume, and passed database health, manager login and logout. The existing default-port stack was left untouched. |
 | Browser transport ([QA34](#qa34), [QA35](#qa35)) | Existing health button worked. From the running frontend origin, direct browser fetch logged in an employee, exposed safe fields but not Set-Cookie, retained identity after reload, rejected logout without the header without losing the session, then logged out with the header and returned 401. This was a browser transport check, not the future login or protected-route UI. |
 
-Pending: frontend session and routes ([#12](https://github.com/aspyring/leave/issues/12)); ownership and CSRF on actual employee/manager operations ([#9](https://github.com/aspyring/leave/issues/9), [#10](https://github.com/aspyring/leave/issues/10)); full employee → manager → employee workflow and deployment-level HTTPS verification.
+After #8, employee operations were verified under [#9 below](#issue-9-employee-request-verification). Frontend session/routes ([#12](https://github.com/aspyring/leave/issues/12)), manager operations ([#10](https://github.com/aspyring/leave/issues/10)), full employee → manager → employee workflow and deployed HTTPS verification remain pending.
+
+### Issue #9 employee request verification
+
+Verified **2026-12-18 (Mauritius)** on implementation commit `68ec996`. See [#9](https://github.com/aspyring/leave/issues/9), [API contract and manual steps](#employee-requests-api), and implementation commits `f30b20d` (calculation), `c6f1c2b` (reads), `bad5330` (submission), `e38526b` (locking tests) and `68ec996` (security tests).
+
+| Verification | Observed result |
+|---|---|
+| Locked restore, Release build and full suite ([QA33](#qa33), [QA41](#qa41)) | Fresh pre-change baseline: **42 passed**. Final `dotnet test backend.tests/Leave.Api.Tests.csproj --no-restore -c Release`: **107 passed, 0 failed, 0 skipped**, using PostgreSQL 18.7 Testcontainers for API tests. Release build had zero warnings/errors. EF model-drift command reported no model changes. |
+| Concurrent requests and rollback ([QA39](#qa39), [K4.1](#k4-1)) | Five focused runs of five tests passed. PostgreSQL wait chains showed queued writers; overlapping submissions across leave types had one success. Compatible requests succeeded; separate employees were not blocked by one another's row locks. Forced lock timeout and injected write failure returned 500, left no partial row and allowed a subsequent submission. |
+| Manual isolated Compose API and database ([QA1](#qa1), [QA5](#qa5), [QA9](#qa9), [QA11](#qa11), [QA18](#qa18), [QA35](#qa35), [QA45](#qa45)) | Built the stack on loopback ports 13900/13901, using a separate PostgreSQL volume and no database host port. Health, login, annual/sick submission, own list/detail, role/ownership denial, validation, overlap, CORS, CSRF, logout, and trace-correlated logs matched expectations. Database snapshots showed only the two successful inserts for the completed run. Rows and owner detail were unchanged through down/up without volume removal and re-login. This verified direct API calls and the existing placeholder's availability, not leave UI or a new clean checkout. |
+
+No runtime defect was observed in the final verification. The 409 overlap is distinct from timeout/other 500 failures. Frontend and manager workflows, cancellation, decision writes, balances, holidays, edits and half days were not exercised. Fixture outcomes verify reads and overlap predicates only.
+
 
 ---
 
@@ -703,8 +761,10 @@ Pending: frontend session and routes ([#12](https://github.com/aspyring/leave/is
 |---|---|---|---|---|---|
 | B1 | [QA10](#qa10) | During development, MVC rejected validation attributes on the initial positional login DTO. | Use an explicit request class with property validation (`08fb2ca`). | Login, invalid input and generic failures passed. | Fixed before commit |
 | B2 | [QA45](#qa45) | Wrong-role response in the test host lacked a ProblemDetails body. | Register the API problem writer before MVC; write auth rejections explicitly and mark the probe as an API controller (`025e105`). | Wrong-role 403 has a sanitized body and correlation ID. | Fixed and retested |
+| B3 | [QA33](#qa33) | During #9 development, a qualified type reference in the new submission test resolved to the wrong namespace and failed compilation. | Import the authentication namespace and use the DTO name (`bad5330`). | Focused read/submission tests and the full Release suite passed. | Fixed before commit |
 
 ---
+
 
 ## 11. Status and limitations
 
@@ -713,17 +773,18 @@ Each area is labelled working, verified, incomplete or untested. The written pla
 | Area | Status | Notes |
 |---|---|---|
 | Authentication | Backend verified | Login, session, logout and browser transport evidence in [issue #8 verification](#issue-8-authentication-verification). UI pending. |
-| Request and decision workflow | Untested | Implementation and verification evidence pending. |
-| Access rules | Partially verified | Employee/Manager policies exercised in the test host; real leave routes and ownership pending. |
+| Request and decision workflow | Employee API verified | Submission, list and detail delivered. Manager decisions and employee UI remain pending. |
+| Access rules | Employee routes verified | Employee policy and ownership verified on real endpoints; manager endpoints are not delivered. |
 | Frontend screens | Untested | Implementation and verification evidence pending. |
 | Docker Compose startup | Verified locally | All three services started from a clean checkout using alternate loopback ports. |
 | Migrations and sample data | Verified locally | Core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
 
 ### Known limitations
 
-- The request/decision API is not implemented. Ownership, overlap checks and transactional state transitions belong to future API services. Optional balance and holiday tables/seeds were not added; verified holiday dates and the statutory source remain pending. See [scope boundaries](#scope-boundaries-and-open-decisions).
+- The employee request API is implemented; manager operations, cancellation and optional features are not. See [#9 verification](#issue-9-employee-request-verification) and [scope boundaries](#scope-boundaries-and-open-decisions).
+- Overlap protection depends on every application writer acquiring the same employee lock before reading or changing leave state. Direct SQL writes can bypass business rules. Sustained lock contention can exceed the existing three-second command timeout ([K4.1](#k4-1)); clients should check the saved list before resubmitting after an uncertain failure.
 - The self-issued JWT is an assessment choice ([K3.1](#k3-1)); Microsoft [recommends standards-based OAuth/OIDC](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) for production. The local HTTP exception and shared demo password are not for production; login throttling and stronger account protections are deferred ([K3.2](#k3-2), [K3.9](#k3-9)).
-- Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). The current-user check rejects role drift, but other endpoints may still accept an old signed role until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
+- Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). The current-user check and the leave creation transaction reject role drift. Employee reads still trust a validated role claim until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
 - The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
 - General manager decision history is Should-have; employee-specific history and email notifications are deferred ideas. See [future ideas](#future-ideas).
 - Record actual implementation gaps, test failures and user impact here during delivery.
@@ -784,9 +845,11 @@ Record approximate actual hours from the clock-in/clock-out log, including learn
 | Tool | What it contributed | How I checked it |
 |---|---|---|
 | ChatGPT | Requirements consolidation, planning alternatives, decision log and documentation updates. | Candidate confirmed D12–D36; internal Markdown links and table structure checked during consolidation. Candidate review of the final files and all application verification remain pending. |
-| Codex + Microsoft Learn MCP | Drafted and implemented #8 with candidate-approved refinements; verified ASP.NET Core 10 cookie, JWT, CORS, authorization and test-host APIs against official docs. | Reviewed diffs, ran locked builds, real PostgreSQL tests, Compose/API checks and direct browser verification. Candidate review and leave workflow QA remain pending. |
+| Codex + Microsoft Learn MCP | Drafted and implemented #8 with candidate-approved refinements; verified ASP.NET Core 10 cookie, JWT, CORS, authorization and test-host APIs against official docs. | Reviewed diffs, ran locked builds, real PostgreSQL tests, Compose/API checks and direct browser verification. Candidate review and full leave workflow QA remain pending. |
+| Codex + Microsoft Learn MCP (#9) | Planned and implemented the employee API, PostgreSQL integration tests and QA documentation. Context7 was unavailable; official PostgreSQL/Npgsql documentation supplied provider guidance. | Reviewed the scoped diff, ran baseline and final tests, verified isolated Compose behavior and persistence, and recorded the [observed evidence](#issue-9-employee-request-verification). Candidate review remains pending; no new clock-in/out total supplied. |
 
 ---
+
 
 ## 13. System design
 
@@ -1131,7 +1194,7 @@ DTOs are separate from EF entities. The following are illustrative contracts, no
 - Confirmed service separation ([D42](#d42)–[D45](#d45)): keep a single request service for both roles and a small pure calculator; use a separate balance helper only when balances are delivered. The balance helper never owns a second transaction.
 - Authenticated identity comes from validated JWT claims; Next.js remains a presentation-only frontend; the browser calls ASP.NET Core directly. See the approved cookie and CSRF flow in [13.4](#134-data-flow-diagram). Authentication middleware, exception handling and logging remain cross-cutting rather than business entities.
 
-**Implementation boundary:** the controller split, shared request service, pure calculator, conditional balance helper and direct EF Core access are confirmed. The authentication classes and DTOs are delivered as described in the [API setup](#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The leave services remain design-only.
+**Implementation boundary:** the controller split, shared request service, pure calculator, conditional balance helper and direct EF Core access are confirmed. The authentication classes and DTOs are delivered as described in the [API setup](#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The employee controller, shared request service and pure calculator are delivered for create/list/detail; manager and other mutations remain design-only. See [#9 evidence](#issue-9-employee-request-verification).
 
 ### 13.4 Data flow diagram
 
@@ -1247,7 +1310,7 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 
 #### DFD implementation and verification gate
 
-The candidate approved [D46](#d46)–[D49](#d49). [Issue #8 verification](#issue-8-authentication-verification) records the checks for authentication, CORS, CSRF, browser transport, and loopback exposure. Full frontend and actual leave-mutation checks remain pending under [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
+The candidate approved [D46](#d46)–[D49](#d49). [Issue #8 verification](#issue-8-authentication-verification) records the checks for authentication, CORS, CSRF, browser transport, and loopback exposure. [Issue #9 verification](#issue-9-employee-request-verification) checks the actual employee routes; full frontend and manager transport, layer and error checks remain pending under [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
 
 ### 13.5 Design deliverables
 
