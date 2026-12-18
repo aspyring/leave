@@ -13,10 +13,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="font-sans">
       <body className="bg-[#f3f6f5]">
         <main className="flex min-h-dvh items-center justify-center px-4 py-16">
-          <div className="w-full max-w-md overflow-hidden rounded-2xl border bg-card shadow-lg shadow-teal-950/5">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border bg-card shadow-lg shadow-teal-950/5 has-[[data-employee]]:max-w-4xl">
             <header className="relative isolate flex h-28 items-start gap-2 bg-[#e0f1eb] px-6 pt-7 font-semibold tracking-tight text-teal-950 sm:px-9">
               <CalendarCheck aria-hidden /> Leave Management
-              <svg aria-hidden="true" viewBox="0 0 448 112" className="absolute inset-x-0 bottom-0 -z-10 w-full">
+              <svg aria-hidden="true" viewBox="0 0 448 112" className="absolute right-0 bottom-0 -z-10 w-full max-w-md sm:[main:has([data-employee])_&]:mask-l-from-70%">
                 <circle cx="365" cy="59" r="28" fill="#f8c77b" />
                 <path fill="#aacfc1" d="M130 112Q220 74 274 79T448 47V112Z" />
                 <path fill="#60a699" d="M0 69Q56 65 154 96T448 68V112H0Z" />

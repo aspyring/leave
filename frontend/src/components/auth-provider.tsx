@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { currentUser, login, logout, type CurrentUser } from "@/lib/auth";
@@ -17,6 +17,8 @@ type Auth = {
   error: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  expireSession: () => void;
+  notify: (message: string) => void;
 };
 
 const AuthContext = createContext<Auth | null>(null);
@@ -52,6 +54,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+
+  const expireSession = useCallback(() => {
+    setToast("");
+    setError(null);
+    setSession(expired);
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -171,7 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext value={{ user: session.user, notice: session.notice, pending, error, signIn, signOut }}>
+    <AuthContext value={{ user: session.user, notice: session.notice, pending, error, signIn, signOut, expireSession, notify: setToast }}>
       <div role="status" className="fixed top-4 z-10 rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
         {toast}
       </div>
