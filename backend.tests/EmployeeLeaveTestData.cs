@@ -24,6 +24,9 @@ internal static class EmployeeLeaveTestData
         return client;
     }
 
+    public static Task<HttpResponseMessage> CancelAsync(HttpClient client, long id, int reviewedVersion) =>
+        AuthTests.SendPostAsync(client, $"{Route}/{id}/cancel", JsonContent.Create(new { reviewedVersion }));
+
     public static Task<HttpResponseMessage> SubmitAsync(HttpClient client, object input) =>
         AuthTests.SendPostAsync(client, Route, JsonContent.Create(input));
 
