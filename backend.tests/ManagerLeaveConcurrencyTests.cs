@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Leave.Api.Auth;
 using Leave.Api.Data;
 using Leave.Api.Leave;
@@ -189,12 +190,12 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         using var manager = await SignInAsync(fixture, "manager");
         var id = await SeedAsync(fixture, Date, Date);
         var before = await ReadRequestAsync(fixture, id);
-        var input = new { reviewedVersion = 1, reason = "Private test reason" };
+        var input = new { reviewedVersion = 1, reason = $"Private test reason {id}" };
         await using var install = DataSource.CreateCommand($"""
             CREATE FUNCTION fail_test_decision() RETURNS trigger LANGUAGE plpgsql AS $test$
             BEGIN
                 IF TG_WHEN = 'BEFORE' THEN RETURN NULL; END IF;
-                RAISE EXCEPTION 'Synthetic update failure marker';
+                RAISE EXCEPTION 'Synthetic update failure marker: %', NEW.rejection_reason;
             END;
             $test$;
             CREATE TRIGGER fail_test_decision {(suppress ? "BEFORE" : "AFTER")} UPDATE ON leave_requests
@@ -205,8 +206,15 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         {
             using var failed = await DecideAsync(manager, id, "reject", input);
             Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
-            Assert.DoesNotContain("Synthetic update failure marker", await failed.Content.ReadAsStringAsync());
-            Assert.DoesNotContain(fixture.Logs.Messages, line => line.Contains("Private test reason", StringComparison.Ordinal));
+            var body = await failed.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("Synthetic update failure marker", body);
+            Assert.DoesNotContain(input.reason, body);
+            var trace = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("traceId").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(trace));
+            Assert.Contains(fixture.Logs.Messages, line => line.Contains("Unexpected API error", StringComparison.Ordinal)
+                && line.Contains(trace, StringComparison.Ordinal));
+            Assert.False(fixture.Logs.Messages.Any(line => line.Contains(input.reason, StringComparison.Ordinal)),
+                "A database exception disclosed the synthetic rejection reason in application logs.");
             Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
         }
         finally
