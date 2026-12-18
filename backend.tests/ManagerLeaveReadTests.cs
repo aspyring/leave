@@ -4,13 +4,12 @@ using System.Text.Json;
 using Leave.Api.Data;
 using Leave.Api.Leave;
 using static Leave.Api.Tests.EmployeeLeaveTestData;
+using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
 public sealed class ManagerLeaveReadTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private const string Requests = "/api/manager/requests";
-
     [Fact]
     public async Task QueueAndDetailsExposeOnlyPendingReviewFieldsAcrossEmployees()
     {

@@ -1,6 +1,5 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Leave.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -158,17 +157,5 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
             user.Role = UserRole.Employee;
             await database.SaveChangesAsync();
         }
-    }
-
-    private static async Task<string> AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.True(response.Headers.CacheControl?.NoStore);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal((int)status, body.GetProperty("status").GetInt32());
-        var trace = body.GetProperty("traceId").GetString();
-        Assert.False(string.IsNullOrWhiteSpace(trace));
-        return trace!;
     }
 }
