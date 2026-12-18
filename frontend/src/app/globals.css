@@ -126,7 +126,7 @@
     }
 }
 
-:is(input, button, select, [role="alert"]):focus-visible {
+:is(input, button, select, textarea, [role="alert"]):focus-visible {
   outline: 2px solid var(--color-teal-800);
   outline-offset: 3px;
 }
