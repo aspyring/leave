@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using static Leave.Api.Tests.LeaveLockTestData;
 using System.Net;
 using Leave.Api.Auth;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,7 +39,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         var secondRequest = SubmitAsync(second, Submission(secondDate, secondDate, "Sick"));
         try
         {
-            await WaitForBlockedWritersAsync(blocker.ProcessID, 2);
+            await WaitForBlockedWritersAsync(DataSource, blocker.ProcessID, 2);
         }
         finally
         {
@@ -82,7 +82,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         await LockEmployeeAsync(blocker, transaction);
         var submission = Submission("2027-05-25", "2027-05-25");
         var pending = SubmitAsync(employee, submission);
-        await WaitForBlockedWritersAsync(blocker.ProcessID, 1);
+        await WaitForBlockedWritersAsync(DataSource, blocker.ProcessID, 1);
         using var timedOut = await pending;
 
         Assert.Equal(HttpStatusCode.InternalServerError, timedOut.StatusCode);
@@ -123,38 +123,5 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
 
         using var retried = await SubmitAsync(employee, submission);
         Assert.Equal(HttpStatusCode.Created, retried.StatusCode);
-    }
-
-    private static async Task LockEmployeeAsync(NpgsqlConnection connection, NpgsqlTransaction transaction)
-    {
-        await using var command = new NpgsqlCommand(
-            "SELECT id FROM users WHERE email = 'employee1@example.test' FOR UPDATE", connection, transaction);
-        Assert.IsType<long>(await command.ExecuteScalarAsync());
-    }
-
-    private async Task WaitForBlockedWritersAsync(int blockerPid, int expected)
-    {
-        // A second waiter can be queued behind the first waiter, rather than directly behind the blocker.
-        await using var command = DataSource.CreateCommand("""
-            WITH RECURSIVE waiting(pid) AS (
-                SELECT @blocker
-                UNION
-                SELECT activity.pid FROM pg_stat_activity AS activity JOIN waiting
-                    ON waiting.pid = ANY(pg_blocking_pids(activity.pid))
-            )
-            SELECT count(*) - 1 FROM waiting
-            """);
-        command.Parameters.AddWithValue("blocker", blockerPid);
-        var time = Stopwatch.StartNew();
-        do
-        {
-            if ((long)(await command.ExecuteScalarAsync())! >= expected)
-            {
-                return;
-            }
-            await Task.Delay(20);
-        } while (time.Elapsed < TimeSpan.FromSeconds(2));
-
-        Assert.Fail($"PostgreSQL did not report {expected} blocked writer(s) before the command timeout.");
     }
 }
