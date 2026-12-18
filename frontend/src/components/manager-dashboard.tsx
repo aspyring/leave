@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarCheck, ChevronRight, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { DecisionDialog, type ReviewResult } from "@/components/decision-dialog";
 import { Dates, duration, RequestDetails, Status } from "@/components/request-details";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -43,7 +44,12 @@ function Queue({ rows, open }: { rows: PendingRequest[]; open: (id: number) => v
   );
 }
 
-function PendingView({ id, open }: { id: number | null; open: (id: number) => void }) {
+function PendingView({ id, open, finish, draft }: {
+  id: number | null;
+  open: (id: number) => void;
+  finish: (result?: ReviewResult) => void;
+  draft?: ReviewResult["draft"];
+}) {
   const { expireSession } = useAuth();
   const [data, setData] = useState<PendingRequest[] | PendingRequest | null>(null);
   const [error, setError] = useState("");
@@ -70,7 +76,19 @@ function PendingView({ id, open }: { id: number | null; open: (id: number) => vo
 
   if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
   if (!data) return <p role="status">{id === null ? "Loading pending requests…" : "Loading request…"}</p>;
-  return Array.isArray(data) ? <Queue rows={data} open={open} /> : <RequestDetails request={data} />;
+  if (Array.isArray(data)) return <Queue rows={data} open={open} />;
+
+  // Only restore a failed rejection on the same freshly loaded request version.
+  const reason = draft?.id === data.id && draft.version === data.version ? draft.reason : "";
+  return (
+    <>
+      <RequestDetails request={data} />
+      <div className="flex flex-wrap justify-end gap-3">
+        <DecisionDialog request={data} action="reject" initialReason={reason} finish={finish} />
+        <DecisionDialog request={data} action="approve" finish={finish} />
+      </div>
+    </>
+  );
 }
 
 function focusHeading(node: HTMLHeadingElement | null) {
@@ -80,6 +98,12 @@ function focusHeading(node: HTMLHeadingElement | null) {
 export function ManagerDashboard() {
   const [id, setId] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<ReviewResult>();
+
+  function finish(outcome?: ReviewResult) {
+    setResult(outcome);
+    setId(null);
+  }
 
   return (
     <section className="space-y-5 border-t pt-6">
@@ -93,13 +117,14 @@ export function ManagerDashboard() {
             <RefreshCw aria-hidden /> Refresh
           </Button>
           {id !== null && (
-            <Button variant="outline" onClick={() => setId(null)}>
+            <Button variant="outline" onClick={() => finish()}>
               <ArrowLeft aria-hidden /> Pending requests
             </Button>
           )}
         </div>
       </div>
-      <PendingView key={`${id}:${revision}`} id={id} open={setId} />
+      {id === null && result && <p role="alert" className="text-sm text-destructive">{result.message}</p>}
+      <PendingView key={`${id}:${revision}`} id={id} open={setId} finish={finish} draft={result?.draft} />
     </section>
   );
 }
