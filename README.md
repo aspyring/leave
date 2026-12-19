@@ -18,7 +18,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
    - [Technical glossary](#technical-glossary)
 2. [Setup guide](#2-setup-guide)
    - [Test accounts](#seeded-test-users) · [Authentication API](#authentication-api) · [Tests](#tests)
-   - [Try both browser workflows](#try-both-browser-workflows)
+   - [Try both browser workflows](#try-both-browser-workflows) · [Existing database upgrade](#upgrading-an-existing-database)
    - [Employee requests API](#employee-requests-api)
    - [Manager requests API](#manager-requests-api)
 3. [Plan](#3-plan)
@@ -126,6 +126,8 @@ Use `localhost` and the same scheme for both browser URLs; do not mix `localhost
 
 ### Build and start
 
+For an existing installation, read the [upgrade procedure](#upgrading-an-existing-database) **before** starting the new version.
+
 ```powershell
 docker compose config --quiet
 docker compose up -d --build --wait --wait-timeout 120
@@ -141,6 +143,33 @@ docker compose ps
 The frontend and API bind to host loopback only. Next.js serves the page; the browser calls ASP.NET Core directly, which runs a read-only `SELECT 1` for the database health endpoint. There is no Next.js proxy.
 
 To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. If an endpoint is briefly unavailable just after Compose reports the containers running, check `docker compose logs backend` for **Database migrations and seed completed**. A migration or seed failure stops API startup.
+
+### Upgrading an existing database
+
+**Do not start the new backend against the candidate's existing database without separate approval.** Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume. Never remove `leave_postgres-data`.
+
+1. Confirm the intended Compose project and database service with `docker compose ps`. Stop the old frontend, backend and any other writers. Leave only PostgreSQL running. Older writers cannot maintain the new balances.
+2. Make a private backup outside the repository. Use the actual configured database and role; the commands below use the documented defaults. Stop on any command failure. Use a new path each time. The archive contains credentials in hashed form and private leave records, so do not commit it or post its contents.
+
+```powershell
+docker compose stop frontend backend
+$archive = "leave-before-balances-$([guid]::NewGuid()).dump"
+docker compose exec -T db pg_dump -U leave -d leave -Fc -f "/tmp/$archive"
+docker compose exec -T db pg_restore --list "/tmp/$archive"
+docker compose cp "db:/tmp/$archive" "$HOME/$archive"
+Get-FileHash -LiteralPath "$HOME/$archive" -Algorithm SHA256
+```
+
+3. Verify the copied archive by restoring it into a **separate, empty, disposable PostgreSQL 18 database**. Copy the file into that test container and run `pg_restore --exit-on-error --no-owner --no-acl -U <test-role> -d <empty-test-database> /tmp/<archive>` there. Compare the user and request counts and ordered records with the source. A readable archive listing alone does not establish that the backup can be restored. Keep the verified private copy.
+4. Run this [read-only reconciliation report](./docs/balance-preflight.sql) against the intended database. It works before and after the balance table exists. Save the output privately, along with counts and an ordered comparison of the historical requests, including durations, versions and decisions.
+
+```powershell
+Get-Content -Raw ./docs/balance-preflight.sql | docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U leave -d leave
+```
+
+5. Check the database name and role. **Stop** if the first report lists any conflicting requests, the second reports `STOP`, or any query fails. Investigate before asking for an explicit resolution under [D50](#d50), [D51](#d51) and [D52](#d52). Missing rows are expected on the first upgrade. The report calculates what should be available; it never changes data.
+6. With approval and a clean preflight, run `docker compose up -d --build --wait` using the same volume. Check the [health endpoints](#build-and-start) and backend logs. The additive migration creates only the balance table and its indexes and constraints. The initialiser checks each employee in a separate transaction before this instance serves requests. A later failure can leave the migration and earlier employees' valid rows committed. Resolve the conflict rather than dropping the table or restarting an old writer. A subsequent startup rechecks those rows without deducting again.
+7. Repeat the report. Expect no conflicting requests and only `consistent` allocations. Compare the original users and request records, verify both years as each employee, and repeat after a restart. If verification fails, stop writers and retain the source volume and backup. Investigate on a separate restored copy before authorising any repair or recovery. Do not overwrite the original database as a shortcut.
 
 ### Seeded test users
 
@@ -282,10 +311,9 @@ The result uses the employee request response shape. Every decision stores the m
 
 ```powershell
 docker compose down       # stops containers, keeps data
-docker compose down -v    # destructive: deletes the database volume
 ```
 
-The PostgreSQL 18 named volume mounts at `/var/lib/postgresql`, which contains its version-specific data directory. Use ordinary `down` to preserve it.
+The PostgreSQL 18 named volume mounts at `/var/lib/postgresql`, which contains its version-specific data directory. Use ordinary `down` to preserve it. The `-v` option deletes data and must not be used for an upgrade.
 
 ### Tests
 
@@ -452,6 +480,8 @@ The ratings are estimates, not measured probabilities. The register separates po
 | <a name="k5"></a>K5 - A manager could decide a request after the employee has changed or cancelled it. | Medium / High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). | The cancellation race was tested, but the edit race was not. |
 | <a name="k6"></a>K6 - An incorrect holiday list could cause the application to deduct too many or too few days. | Medium / Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). | The official dates are still unverified and the feature is deferred. |
 | <a name="k7"></a>K7 - Incorrect annual allocations could give employees the wrong entitlement. | Medium / High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). | The figures are provisional; no balance tests have run. |
+| <a name="k7-1"></a>K7.1 - Initialisation could omit or double-count existing consumption. | Medium / High | Under [K7](#k7), compare stored values with persisted active durations. The agent tested upgrades, conflicting records and repeated startup ([QA49](#qa49)). | A genuine excess or mismatch needs investigation and approval, not automatic repair ([D51](#d51), [D52](#d52)). |
+| <a name="k7-2"></a>K7.2 - A request could use the wrong year or type. | Medium / High | Under [K7](#k7), use the original employee, leave type and requested year. The agent checked both years and types ([QA38](#qa38)). | Any later edit must transfer a reservation in the same transaction ([R11](#r11)). |
 | <a name="k8"></a>K8 - Learning unfamiliar libraries could delay delivery. | Medium / Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). | The builds passed ([QA41](#qa41)), but maintenance still requires familiarity with the stack. |
 | <a name="k9"></a>K9 - Too little time for QA could leave defects undetected. | Medium / High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). | The [candidate checklist](#risk-review-and-release-gate) is not complete. |
 | <a name="k10"></a>K10 - Outdated documentation could mislead reviewers about setup or delivered features. | Medium / High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). | Final reconciliation is outstanding. |
@@ -701,6 +731,9 @@ These are the choices I made or confirmed during planning and design. The dates 
 | <a name="d47"></a>D47<br>2026-12-18 | ASP.NET Core sets and clears a host-only HttpOnly JWT cookie with SameSite=Lax and Path=/api. Require Secure over HTTPS and allow an exception only for local HTTP.<br>**Why:** The session survives a reload without exposing the token to JavaScript during its one-hour lifetime. | **Alternative:** SameSite=Strict; JavaScript-accessible token storage.<br>**Effect:** Reloading retains the session. Signing out clears the cookie but cannot invalidate a copied token. | [QA10](#qa10), [QA34](#qa34) |
 | <a name="d48"></a>D48<br>2026-12-18 | Require the exact configured Origin and a custom header on unsafe browser requests, including sign-in and sign-out. ASP.NET Core checks both.<br>**Why:** CORS controls which responses a browser can share. I still needed the API to reject unwanted changes before saving anything, without maintaining a second token store. | **Alternative:** Signed session-bound double-submit token.<br>**Effect:** Legitimate requests succeed; forged or incomplete requests are rejected. | [QA35](#qa35), [QA45](#qa45) |
 | <a name="d49"></a>D49<br>2026-12-18 | Publish frontend and API ports on loopback only; PostgreSQL has no published host port.<br>**Why:** Reviewers can use both the browser and API locally without normally exposing them to other devices on the network. | **Alternative:** Frontend-only exposure with proxy; all-interface bindings.<br>**Effect:** Both application services accessible locally; database inspected inside Compose. | [QA26](#qa26), [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) |
+| <a name="d50"></a>D50<br>2026-12-19 | Provide Annual and Sick leave for 2026 and 2027 only. Reject new requests outside these years and stop the upgrade for unsupported history, including terminal requests.<br>**Why:** A valid date is not evidence of an entitlement. | **Alternative:** Automatically allocate future years.<br>**Effect:** Later years need explicit approval. A test-only allocation preserves the finite-date boundary check without changing application policy. | [Q14](#q14), [R17](#r17), [QA38](#qa38), [QA49](#qa49) |
+| <a name="d51"></a>D51<br>2026-12-19 | Stop initialisation if Pending and Approved days exceed the allocation. Preserve the original requests.<br>**Why:** Setting a negative result to zero would hide the excess. | **Alternative:** Increase the allocation automatically.<br>**Effect:** An exception requires separate approval and a documented employee, type and year rule in both the allocation policy and preflight, with a restart test. None is approved. | [D40](#d40), [K7.1](#k7-1), [QA49](#qa49) |
+| <a name="d52"></a>D52<br>2026-12-19 | Insert missing balances from saved usage and compare existing ones without overwriting them.<br>**Why:** Resetting a balance could conceal a faulty writer or a previous incorrect deduction. | **Alternative:** Recalculate and overwrite every row at startup.<br>**Effect:** A mismatch stops startup. Investigate its cause and obtain approval before any repair. | [R7](#r7), [K7.1](#k7-1), [QA27](#qa27), [QA49](#qa49) |
 
 ---
 
@@ -907,6 +940,7 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 | <a name="qa36"></a>QA36 · **Pass**<br>Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range.<br>**Expected:** API rejects each request; no request or balance change is persisted. | The browser and API rejected weekend-only dates without saving a request. The holiday-only case was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa37"></a>QA37 · **Pass**<br>Cross-year request | Submit a range from December 2026 to January 2027 using a controlled date before the start; repeat for an edit if delivered.<br>**Expected:** Clear rejection; no request or balance change is persisted. | Both the controlled backend test and the direct December 2026 to January 2027 submission rejected the range without saving it. Editing was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa38"></a>QA38 · **Not tested**<br>Yearly balance isolation | With balances delivered, inspect both years and types; submit, approve, reject and cancel requests in each year; rerun seeding. If editing is delivered, move a pending request to another supported year and test insufficient destination balance.<br>**Expected:** Only the relevant allocation changes; no carry-over or duplicate seed; a valid edit transfers the reservation atomically and an invalid edit leaves both allocations unchanged. | Yearly allocations were not implemented ([#17](https://github.com/aspyring/leave/issues/17)).<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
+| <a name="qa49"></a>QA49 · **Pass**<br>Existing MVP balance initialisation and reconciliation | Upgrade a synthetic MVP database with mixed statuses. Restart with missing, inconsistent, unsupported and excessive records.<br>**Expected:** Preserve history, count active durations once, create missing rows and report conflicts without silent repair. | The agent verified six [upgrade cases](./backend.tests/LeaveBalanceUpgradeTests.cs) and [concurrent initialisation](./backend.tests/LeaveBalanceConcurrencyTests.cs). The normal database was not inspected or upgraded. |
 | <a name="qa39"></a>QA39 · **Pass**<br>Concurrent overlapping requests | Submit simultaneous overlapping requests for the same employee using different leave types; inspect database state.<br>**Expected:** At most one succeeds; no active overlap or partial balance update is persisted. | For different leave types on 5 April, one call returned 201 and the other 409. Only one active row remained. Coordinated submission tests passed. Balances were not implemented.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa40"></a>QA40 · **Pass**<br>Mauritius date boundary and timestamp display | Freeze the clock at 20:30 UTC (00:30 next day in Mauritius); submit requests for the previous and current Mauritius dates using working-day fixtures; inspect stored dates and decision timestamps.<br>**Expected:** Previous local date is rejected; valid current local date is accepted; leave dates remain unchanged, timestamps persist in UTC and display in Mauritius time. | With separate controlled clocks, the API and UI rejected 5 April and accepted 6 April. The stored date was unchanged. The UI displayed the UTC decision time at UTC+4.<br>[Agent regression](#mandatory-mvp-regression) |
 
