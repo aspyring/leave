@@ -56,6 +56,13 @@ internal static class EmployeeLeaveTestData
             CreatedAt = Now.UtcDateTime,
             UpdatedAt = Now.UtcDateTime
         };
+        // Ordinary fixtures model a complete reservation. Upgrade tests insert raw legacy rows separately.
+        if (status is LeaveStatus.Pending or LeaveStatus.Approved)
+        {
+            var balance = await database.LeaveBalances.SingleAsync(b => b.EmployeeId == employeeId &&
+                b.CalendarYear == start.Year && b.LeaveTypeCode == request.LeaveTypeCode);
+            balance.RemainingDays -= request.DaysTaken;
+        }
         database.LeaveRequests.Add(request);
         await database.SaveChangesAsync();
         return request.Id;

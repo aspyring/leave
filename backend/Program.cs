@@ -25,6 +25,8 @@ builder.Services.AddLeaveJwt();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<DummyPasswordHash>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton(new LeaveAllocations(2026, 2027));
+builder.Services.AddScoped<LeaveBalanceService>();
 builder.Services.AddScoped<LeaveRequestService>();
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder()
@@ -61,8 +63,17 @@ using (var scope = app.Services.CreateScope())
 {
     try
     {
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+        var services = scope.ServiceProvider;
+        var database = services.GetRequiredService<AppDbContext>();
+        database.Database.Migrate();
+        await LeaveBalanceInitialiser.InitialiseAsync(database, services.GetRequiredService<LeaveBalanceService>(),
+            services.GetRequiredService<LeaveAllocations>(), app.Lifetime.ApplicationStopping);
         app.Logger.LogInformation("Database migrations and seed completed");
+    }
+    catch (BalanceConflict conflict)
+    {
+        app.Logger.LogError("Startup aborted. {Conflict} Review the reconciliation procedure before retrying.", conflict.Message);
+        throw;
     }
     catch (Exception exception)
     {

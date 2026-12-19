@@ -1,0 +1,91 @@
+using System.Net;
+using System.Net.Http.Json;
+using Leave.Api.Data;
+using Leave.Api.Leave;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static Leave.Api.Tests.EmployeeLeaveTestData;
+using static Leave.Api.Tests.ManagerLeaveTestData;
+
+namespace Leave.Api.Tests;
+
+internal static class BalanceAssertions
+{
+    // Deliberately use a fresh scope and an in-memory sum independent of the production query.
+    internal static async Task CheckAsync(ApiFixture fixture)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.LeaveBalances.AsNoTracking().ToListAsync();
+        var requests = await ReadDatabaseAsync(fixture);
+        Assert.Equal(8, rows.Count);
+        foreach (var b in rows)
+        {
+            var used = requests.Where(r => r.EmployeeId == b.EmployeeId && r.LeaveTypeCode == b.LeaveTypeCode &&
+                r.StartDate.Year == b.CalendarYear && r.Status is LeaveStatus.Pending or LeaveStatus.Approved)
+                .Sum(r => r.DaysTaken);
+            Assert.Equal(b.LeaveTypeCode == "Annual" ? 22 : 15, b.AllocatedDays);
+            Assert.Equal(b.AllocatedDays - used, b.RemainingDays);
+        }
+    }
+}
+
+public sealed class LeaveBalanceLifecycleTests : ApiFixture
+{
+    [Theory]
+    [InlineData("Annual", "2027-02-02", 22)]
+    [InlineData("Sick", "2027-01-22", 15)]
+    public async Task ExactBalanceAndTerminalTransitions(string type, string end, int days)
+    {
+        Clock.Now = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+        using var employee = await SignInAsync(this, "employee1");
+        using var manager = await SignInAsync(this, "manager");
+        var input = Submission("2027-01-04", end, type);
+        foreach (var action in new[] { "cancel", "reject", "approve" })
+        {
+            using var created = await SubmitAsync(employee, input);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var saved = (await created.Content.ReadFromJsonAsync<LeaveRequestResponse>())!;
+            Assert.Equal(days, saved.DaysTaken);
+            await BalanceAssertions.CheckAsync(this);
+            using var excess = await SubmitAsync(employee, Submission("2027-03-01", "2027-03-01", type));
+            await AssertProblemAsync(excess, HttpStatusCode.BadRequest);
+            Assert.Contains("Available: 0", await excess.Content.ReadAsStringAsync());
+            Task<HttpResponseMessage> Transition(int version) => action switch
+            {
+                "cancel" => CancelAsync(employee, saved.Id, version),
+                "approve" => DecideAsync(manager, saved.Id, action, new { reviewedVersion = version }),
+                _ => DecideAsync(manager, saved.Id, action, new { reviewedVersion = version, reason = "Coverage" })
+            };
+            using var stale = await Transition(2);
+            await AssertProblemAsync(stale, HttpStatusCode.Conflict);
+            await BalanceAssertions.CheckAsync(this);
+            using var success = await Transition(1);
+            Assert.Equal(HttpStatusCode.OK, success.StatusCode);
+            using var repeated = await Transition(1);
+            await AssertProblemAsync(repeated, HttpStatusCode.Conflict);
+            await BalanceAssertions.CheckAsync(this);
+        }
+        using var otherYear = await SubmitAsync(employee, Submission("2026-12-01", "2026-12-01", type));
+        using var otherType = await SubmitAsync(employee, Submission("2027-03-02", "2027-03-02",
+            type == "Annual" ? "Sick" : "Annual"));
+        Assert.Equal(HttpStatusCode.Created, otherYear.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, otherType.StatusCode);
+        Assert.Equal(5, (await ReadDatabaseAsync(this)).Length);
+        await BalanceAssertions.CheckAsync(this);
+    }
+
+    [Theory]
+    [InlineData("2028-01-03")]
+    [InlineData("9999-12-30")]
+    public async Task OrdinaryHostDoesNotInventFutureAllocations(string date)
+    {
+        Clock.Now = Now;
+        using var employee = await SignInAsync(this, "employee1");
+        using var response = await SubmitAsync(employee, Submission(date, date));
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Contains("2026 and 2027", await response.Content.ReadAsStringAsync());
+        Assert.Empty(await ReadDatabaseAsync(this));
+        await BalanceAssertions.CheckAsync(this);
+    }
+}

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Leave.Api.Leave;
 
-public sealed class LeaveRequestService(AppDbContext database, TimeProvider clock)
+public sealed class LeaveRequestService(AppDbContext database, TimeProvider clock, LeaveBalanceService balances)
 {
     private static readonly TimeZoneInfo BusinessTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Indian/Mauritius");
 
@@ -21,7 +21,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     {
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted, cancellationToken);
-        if (!await LockEmployeeAsync(employeeId, cancellationToken))
+        if (!await database.LockEmployeeAsync(employeeId, cancellationToken))
         {
             return new CreationResult.MissingEmployee();
         }
@@ -71,6 +71,12 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new CreationResult.Overlap();
         }
 
+        if (!balances.Supports(start.Year))
+            return new CreationResult.Invalid("startDate", LeaveBalanceService.UnsupportedYear);
+        var failure = await balances.ReserveAsync(employeeId, leaveTypeCode, start.Year, workingDays, cancellationToken);
+        if (failure is not null)
+            return new CreationResult.Invalid("leaveTypeCode", failure);
+
         var request = new LeaveRequest
         {
             EmployeeId = employeeId,
@@ -96,18 +102,6 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         // Match PostgreSQL microsecond precision so a later read returns the same value.
         var now = clock.GetUtcNow().UtcDateTime;
         return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-    }
-
-    // Every leave writer must take this row lock inside its transaction before reading mutable leave state.
-    private async Task<bool> LockEmployeeAsync(long employeeId, CancellationToken cancellationToken)
-    {
-        var ids = await database.Database.SqlQuery<long>($"""
-            SELECT id AS "Value"
-            FROM users
-            WHERE id = {employeeId} AND role = {nameof(UserRole.Employee)}
-            FOR UPDATE
-            """).ToListAsync(cancellationToken);
-        return ids.Count == 1;
     }
 
     internal Task<bool> IsCurrentManagerAsync(long managerId, CancellationToken cancellationToken) =>
@@ -158,7 +152,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return await IsCurrentManagerAsync(managerId, cancellationToken)
                 ? new DecisionResult.NotFound() : new DecisionResult.InvalidManager();
         }
-        if (!await LockEmployeeAsync(owner.Value, cancellationToken))
+        if (!await database.LockEmployeeAsync(owner.Value, cancellationToken))
         {
             throw new InvalidOperationException("The request owner is not an active employee.");
         }
@@ -178,12 +172,14 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new DecisionResult.Conflict();
         }
 
-        request.Status = decision switch
+        var outcome = decision switch
         {
             Decision.Approve => LeaveStatus.Approved,
             Decision.Reject => LeaveStatus.Rejected,
             _ => throw new ArgumentOutOfRangeException(nameof(decision))
         };
+        await balances.ApplyOutcomeAsync(request, outcome, cancellationToken);
+        request.Status = outcome;
         request.RejectionReason = decision == Decision.Reject ? reason!.Trim() : null;
         request.DecidedById = managerId;
         request.UpdatedAt = UtcTimestamp();
@@ -210,7 +206,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     {
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted, cancellationToken);
-        if (!await LockEmployeeAsync(employeeId, cancellationToken))
+        if (!await database.LockEmployeeAsync(employeeId, cancellationToken))
         {
             return new CancellationResult.MissingEmployee();
         }
@@ -228,6 +224,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         }
 
         // Pending and Cancelled share the same null decision metadata.
+        await balances.ApplyOutcomeAsync(request, LeaveStatus.Cancelled, cancellationToken);
         request.Status = LeaveStatus.Cancelled;
         request.UpdatedAt = UtcTimestamp();
         if (!await TrySaveTransitionAsync(request, reviewedVersion, cancellationToken))
