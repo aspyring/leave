@@ -90,7 +90,11 @@ public sealed class LeaveBalanceService(AppDbContext database, LeaveAllocations 
     {
         var balance = await LoadAsync(employeeId, type, year, token);
         if (days > balance.RemainingDays)
-            return FormattableString.Invariant($"Insufficient {type.ToLowerInvariant()} leave for {year}. Requested: {days:0.#} days. Available: {balance.RemainingDays:0.#} days.");
+        {
+            static string Duration(decimal value) =>
+                FormattableString.Invariant($"{value:0.#} {(value == 1 ? "day" : "days")}");
+            return $"Insufficient {type.ToLowerInvariant()} leave for {year}. Requested: {Duration(days)}. Available: {Duration(balance.RemainingDays)}.";
+        }
 
         balance.RemainingDays -= days;
         return null;

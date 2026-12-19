@@ -50,7 +50,7 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
             await BalanceAssertions.CheckAsync(this);
             using var excess = await SubmitAsync(employee, Submission("2027-03-01", "2027-03-01", type));
             await AssertProblemAsync(excess, HttpStatusCode.BadRequest);
-            Assert.Contains("Available: 0", await excess.Content.ReadAsStringAsync());
+            Assert.Contains("Requested: 1 day. Available: 0 days.", await excess.Content.ReadAsStringAsync());
             Task<HttpResponseMessage> Transition(int version) => action switch
             {
                 "cancel" => CancelAsync(employee, saved.Id, version),
