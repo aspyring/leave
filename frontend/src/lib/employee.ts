@@ -1,8 +1,14 @@
 import { apiRequest } from "@/lib/api";
+import { readBalances } from "@/lib/balances";
 
 import { readRequest, type LeaveInput, type LeaveRequest } from "@/lib/leave";
 
 const path = "/api/employee/requests";
+
+export async function getBalances(year: number, signal: AbortSignal) {
+  const response = await apiRequest(`/api/employee/balances?year=${year}`, { method: "GET", signal });
+  return readBalances(await response.json(), year);
+}
 
 export async function listRequests(signal: AbortSignal): Promise<LeaveRequest[]> {
   const response = await apiRequest(path, { method: "GET", signal });
