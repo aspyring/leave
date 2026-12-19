@@ -18,8 +18,6 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, ILogge
         {
             return Challenge();
         }
-
-        // ApiController validates required fields before executing this action.
         var result = await requests.CreateAsync(employeeId, request.LeaveTypeCode!, request.StartDate!.Value,
             request.EndDate!.Value, cancellationToken);
         switch (result)
