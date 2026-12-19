@@ -75,6 +75,7 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
         Assert.Equal(expected == LeaveStatus.Rejected ? "Coverage" : null, saved.RejectionReason);
         Assert.Equal(expected != LeaveStatus.Cancelled, saved.DecidedById.HasValue);
         Assert.Equal(expected != LeaveStatus.Cancelled, saved.DecidedAt.HasValue);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Fact]
@@ -94,6 +95,7 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
         await transaction.RollbackAsync();
         using var retry = await CancelAsync(owner, id, 1);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Theory]
@@ -130,6 +132,7 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
                 """);
             await remove.ExecuteNonQueryAsync();
         }
+        await BalanceAssertions.CheckAsync(fixture);
         using var retry = await CancelAsync(owner, id, 1);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
     }

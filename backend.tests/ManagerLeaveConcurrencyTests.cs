@@ -87,6 +87,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         var outcome = await winner.Content.ReadFromJsonAsync<LeaveRequestResponse>();
         Assert.Equal(saved.DecidedById, outcome!.DecidedById);
         Assert.Equal(saved.Version, outcome.Version);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Theory]
@@ -122,6 +123,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         before.Version++;
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Theory]
@@ -156,6 +158,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         Assert.Equal(action == "approve" ? LeaveStatus.Approved : LeaveStatus.Rejected, rows.Single(row => row.Id == id).Status);
         Assert.Equal(submissionStatus == HttpStatusCode.Created ? 2 : 1, rows.Length);
         Assert.True(rows.Count(row => row.Status is LeaveStatus.Pending or LeaveStatus.Approved) <= 1);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Fact]
@@ -180,6 +183,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         await transaction.RollbackAsync();
         using var retry = await DecideAsync(manager, id, "approve", input);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Theory]
@@ -225,6 +229,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
                 """);
             await remove.ExecuteNonQueryAsync();
         }
+        await BalanceAssertions.CheckAsync(fixture);
         using var retry = await DecideAsync(manager, id, "reject", input);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
     }
