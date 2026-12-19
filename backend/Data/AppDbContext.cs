@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<User> Users => Set<User>();
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+    public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -29,6 +30,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         types.HasKey(type => type.Code);
         types.Property(type => type.Code).HasColumnName("code").HasMaxLength(16);
         types.Property(type => type.DisplayName).HasColumnName("display_name").HasMaxLength(120);
+
+        var balances = modelBuilder.Entity<LeaveBalance>();
+        balances.ToTable("leave_balances", table =>
+        {
+            table.HasCheckConstraint("ck_balances_year", "calendar_year BETWEEN 1 AND 9999");
+            table.HasCheckConstraint("ck_balances_days", """
+                allocated_days <> 'NaN'::numeric AND remaining_days BETWEEN 0 AND allocated_days
+                AND mod(allocated_days, 0.5) = 0 AND mod(remaining_days, 0.5) = 0
+                """);
+        });
+        balances.HasKey(row => new { row.EmployeeId, row.LeaveTypeCode, row.CalendarYear });
+        balances.Property(row => row.EmployeeId).HasColumnName("employee_id");
+        balances.Property(row => row.LeaveTypeCode).HasColumnName("leave_type_code").HasMaxLength(16);
+        balances.Property(row => row.CalendarYear).HasColumnName("calendar_year");
+        balances.Property(row => row.AllocatedDays).HasColumnName("allocated_days").HasPrecision(5, 1);
+        balances.Property(row => row.RemainingDays).HasColumnName("remaining_days").HasPrecision(5, 1);
+        balances.HasOne<User>().WithMany().HasForeignKey(row => row.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        balances.HasOne<LeaveType>().WithMany().HasForeignKey(row => row.LeaveTypeCode).OnDelete(DeleteBehavior.Restrict);
 
         var requests = modelBuilder.Entity<LeaveRequest>();
         requests.ToTable("leave_requests", table =>

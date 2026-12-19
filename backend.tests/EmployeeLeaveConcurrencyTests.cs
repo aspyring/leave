@@ -52,6 +52,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         Assert.Equal(new[] { HttpStatusCode.Created, expectedSecondOutcome }.Order(), outcomes.Order());
         Assert.Equal(expectedRows, (await ReadDatabaseAsync(fixture)).Count(row =>
             row.StartDate >= DateOnly.Parse(firstDate) && row.StartDate <= DateOnly.Parse(secondDate)));
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Fact]
@@ -71,6 +72,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         Assert.Equal(HttpStatusCode.Created, sameDates.StatusCode);
         Assert.Equal(2, (await ReadDatabaseAsync(fixture)).Where(row => row.StartDate == new DateOnly(2027, 5, 18))
             .Select(row => row.EmployeeId).Distinct().Count());
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Fact]
@@ -92,6 +94,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
 
         using var retried = await SubmitAsync(employee, submission);
         Assert.Equal(HttpStatusCode.Created, retried.StatusCode);
+        await BalanceAssertions.CheckAsync(fixture);
     }
 
     [Fact]
@@ -121,6 +124,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
             """);
         await removeFailure.ExecuteNonQueryAsync();
 
+        await BalanceAssertions.CheckAsync(fixture);
         using var retried = await SubmitAsync(employee, submission);
         Assert.Equal(HttpStatusCode.Created, retried.StatusCode);
     }

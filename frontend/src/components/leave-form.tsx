@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
 import { submitRequest } from "@/lib/employee";
+import { LeaveBalances } from "@/components/leave-balances";
 import { duration } from "@/components/request-details";
 import { assessDates } from "@/lib/working-days";
 import type { LeaveInput } from "@/lib/leave";
@@ -23,7 +24,13 @@ async function validationErrors(response?: Response) {
   return errors;
 }
 
-export function LeaveForm({ back }: { back: () => void }) {
+export function LeaveForm({ year, back, submitted }: {
+  year: number;
+  back: () => void;
+  submitted: (year: number) => void;
+}) {
+  const [type, setType] = useState("");
+  const [revision, setRevision] = useState(0);
   const { expireSession, notify, pending } = useAuth();
   const [errors, setErrors] = useState<Errors>({});
   const [dates, setDates] = useState({ startDate: "", endDate: "" });
@@ -62,7 +69,7 @@ export function LeaveForm({ back }: { back: () => void }) {
       const saved = await submitRequest({ leaveTypeCode, startDate, endDate });
       if (!form.current) return;
       notify(`${saved.leaveTypeCode} leave submitted. Request #${saved.id} is ${saved.status} for ${duration(saved.daysTaken)}.`);
-      back();
+      submitted(Number(saved.startDate.slice(0, 4)));
     } catch (cause) {
       if (!form.current) return;
       const status = cause instanceof ApiError ? cause.status : null;
@@ -72,6 +79,7 @@ export function LeaveForm({ back }: { back: () => void }) {
         setErrors({ startDate: "These dates overlap a pending or approved request. Choose another range." });
       } else if (cause instanceof ApiError && status === 400) {
         const issues = await validationErrors(cause.validation);
+        setRevision(value => value + 1);
         setErrors(issues);
         if (!Object.keys(issues).length) setFailure("Check your leave type and dates and try again.");
       } else {
@@ -93,7 +101,10 @@ export function LeaveForm({ back }: { back: () => void }) {
           <label htmlFor="leaveTypeCode" className="font-medium">Leave type</label>
           <select id="leaveTypeCode" name="leaveTypeCode" required defaultValue=""
             aria-invalid={!!errors.leaveTypeCode} aria-describedby={errors.leaveTypeCode ? "type-error" : undefined}
-            onChange={() => setErrors({ ...errors, leaveTypeCode: undefined })}
+            onChange={event => {
+              setType(event.currentTarget.value);
+              setErrors({ ...errors, leaveTypeCode: undefined });
+            }}
             className="h-11 w-full rounded-lg border border-neutral-500 bg-background px-3 focus-visible:outline-2 focus-visible:outline-teal-800 aria-invalid:border-destructive">
             <option value="">Select a leave type</option>
             <option>Annual</option>
@@ -108,7 +119,7 @@ export function LeaveForm({ back }: { back: () => void }) {
               aria-invalid={!!errors[field]} aria-describedby={errors[field] ? `${field}-error` : undefined}
               onChange={event => {
                 setDates({ ...dates, [field]: event.currentTarget.value });
-                setErrors({ leaveTypeCode: errors.leaveTypeCode });
+                setErrors({});
               }}
               className="h-11 border-neutral-500 px-3" />
             {errors[field] && <p id={`${field}-error`} role="alert" className="text-destructive">{errors[field]}</p>}
@@ -121,6 +132,8 @@ export function LeaveForm({ back }: { back: () => void }) {
             : preview.errors.startDate ?? preview.errors.endDate}
         </output>
       </fieldset>
+      <LeaveBalances key={revision} type={type} days={preview.days}
+        year={dates.startDate ? Number(dates.startDate.slice(0, 4)) : year} />
       {failure && <p role="alert" tabIndex={-1} className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap justify-between gap-3">
         <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={back}>

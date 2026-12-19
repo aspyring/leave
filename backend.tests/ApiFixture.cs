@@ -9,8 +9,10 @@ using Testcontainers.PostgreSql;
 
 namespace Leave.Api.Tests;
 
-public sealed class ApiFixture : IAsyncLifetime
+public class ApiFixture : IAsyncLifetime
 {
+    protected virtual void ConfigureAllocations(IServiceCollection services) { }
+
     public const string DemoPassword = "Synthetic-Integration-Test-Password!";
     private readonly string signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     public TestClock Clock { get; } = new();
@@ -22,6 +24,7 @@ public sealed class ApiFixture : IAsyncLifetime
         .Build();
 
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
+    internal string ConnectionString => database.GetConnectionString();
 
     public async Task InitializeAsync()
     {
@@ -43,6 +46,7 @@ public sealed class ApiFixture : IAsyncLifetime
                 .ConfigureLogging(logging => logging.AddProvider(Logs))
                 .ConfigureServices(services =>
                 {
+                    ConfigureAllocations(services);
                     services.AddSingleton<TimeProvider>(Clock);
                     services.AddSingleton<ProbeState>();
                     services.AddControllers().AddApplicationPart(typeof(RoleProbeController).Assembly);

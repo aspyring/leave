@@ -8,8 +8,23 @@ namespace Leave.Api.Controllers;
 [ApiController]
 [Authorize(Policy = LeavePolicies.Employee)]
 [Route("api/employee/requests")]
-public sealed class EmployeeLeaveController(LeaveRequestService requests, ILogger<EmployeeLeaveController> logger) : ControllerBase
+public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveBalanceService balances,
+    ILogger<EmployeeLeaveController> logger) : ControllerBase
 {
+    [HttpGet("/api/employee/balances")]
+    public async Task<ActionResult<LeaveBalanceResponse[]>> GetOwnBalances([FromQuery] int year,
+        CancellationToken cancellationToken)
+    {
+        if (!JwtAuthentication.TryGetUserId(User, out var employeeId)) return Challenge();
+        if (!balances.Supports(year))
+        {
+            ModelState.AddModelError("year", LeaveBalanceService.UnsupportedYear);
+            return ValidationProblem(ModelState);
+        }
+        var result = await balances.GetOwnBalancesAsync(employeeId, year, cancellationToken);
+        return result is null ? Challenge() : Ok(result);
+    }
+
     [HttpPost]
     public async Task<ActionResult<LeaveRequestResponse>> CreateRequest(CreateLeaveRequest request,
         CancellationToken cancellationToken)

@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarDays, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { Dates, duration, RequestDetails, Status } from "@/components/request-details";
 import { LeaveForm } from "@/components/leave-form";
+import { LeaveBalances } from "@/components/leave-balances";
+import { allocationYears } from "@/lib/balances";
+import { todayInMauritius } from "@/lib/working-days";
 import { CancellationDialog } from "@/components/cancellation-dialog";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
@@ -85,6 +88,7 @@ function SavedRequests({ id, open, finish, message }: {
         </p>
       )}
       <RequestDetails request={data} />
+      <LeaveBalances year={Number(data.startDate.slice(0, 4))} type={data.leaveTypeCode} />
       {data.status === "Pending" && (
         <div className="flex justify-end">
           <CancellationDialog request={data} finish={finish} />
@@ -99,6 +103,10 @@ function focusHeading(node: HTMLHeadingElement | null) {
 }
 
 export function EmployeeDashboard() {
+  const [year, setYear] = useState(() => {
+    const current = Number(todayInMauritius().slice(0, 4));
+    return allocationYears.includes(current) ? current : allocationYears[allocationYears.length - 1];
+  });
   const [id, setId] = useState<number | "new" | null>(null);
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState<string>();
@@ -134,8 +142,23 @@ export function EmployeeDashboard() {
         )}
       </div>
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
+      {id === null && (
+        <div className="space-y-3">
+          <label className="flex items-center gap-3 text-sm font-medium">
+            Leave balances for
+            <select value={year} onChange={event => setYear(Number(event.currentTarget.value))}
+              className="h-10 rounded-lg border border-neutral-500 bg-background px-3 focus-visible:outline-2 focus-visible:outline-teal-800">
+              {allocationYears.map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+          <LeaveBalances key={revision} year={year} />
+        </div>
+      )}
       {id === "new"
-        ? <LeaveForm back={() => setId(null)} />
+        ? <LeaveForm year={year} back={() => setId(null)} submitted={savedYear => {
+            setYear(savedYear);
+            setId(null);
+          }} />
         : <SavedRequests key={`${id}:${revision}`} id={id} open={setId} finish={finish} message={message} />}
     </section>
   );

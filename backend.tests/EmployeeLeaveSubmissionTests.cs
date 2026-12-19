@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using Microsoft.Extensions.DependencyInjection;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Leave.Api.Auth;
@@ -8,11 +9,17 @@ using static Leave.Api.Tests.EmployeeLeaveTestData;
 
 namespace Leave.Api.Tests;
 
-public sealed class EmployeeLeaveSubmissionTests : IClassFixture<ApiFixture>, IDisposable
+public sealed class FiniteDateFixture : ApiFixture
+{
+    protected override void ConfigureAllocations(IServiceCollection services) =>
+        services.AddSingleton(new LeaveAllocations(2026, 2027, 9999));
+}
+
+public sealed class EmployeeLeaveSubmissionTests : IClassFixture<FiniteDateFixture>, IDisposable
 {
     private readonly ApiFixture fixture;
 
-    public EmployeeLeaveSubmissionTests(ApiFixture fixture)
+    public EmployeeLeaveSubmissionTests(FiniteDateFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now.AddTicks(7);
