@@ -14,6 +14,30 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
 {
     private NpgsqlDataSource Source => Factory.Services.GetRequiredService<NpgsqlDataSource>();
 
+    [Fact]
+    public async Task TwoRestartingHostsReconcileOneMissingReservation()
+    {
+        var day = new DateOnly(2027, 4, 5);
+        await SeedAsync(this, day, day);
+        await using var remove = Source.CreateCommand("""
+            DELETE FROM leave_balances WHERE calendar_year = 2027 AND leave_type_code = 'Annual'
+            AND employee_id = (SELECT id FROM users WHERE email = 'employee1@example.test')
+            """);
+        Assert.Equal(1, await remove.ExecuteNonQueryAsync());
+        await using var a = Factory.WithWebHostBuilder(_ => { });
+        await using var b = Factory.WithWebHostBuilder(_ => { });
+        await using var blocker = await Source.OpenConnectionAsync();
+        await using var transaction = await blocker.BeginTransactionAsync();
+        await LockEmployeeAsync(blocker, transaction);
+        var first = Task.Run(() => a.CreateClient());
+        var second = Task.Run(() => b.CreateClient());
+        await WaitForBlockedWritersAsync(Source, blocker.ProcessID, 2);
+        await transaction.RollbackAsync();
+        using var firstClient = await first;
+        using var secondClient = await second;
+        await BalanceAssertions.CheckAsync(this);
+    }
+
     private async Task RaceAsync(Func<Task<HttpResponseMessage>> first, Func<Task<HttpResponseMessage>> second,
         HttpStatusCode expectedFirst, HttpStatusCode expectedSecond)
     {
