@@ -76,6 +76,39 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
     }
 
     [Theory]
+    [InlineData("Annual")]
+    [InlineData("Sick")]
+    public async Task EarlierYearTransitionsLeaveNextYearReservationIntact(string type)
+    {
+        Clock.Now = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+        using var employee = await SignInAsync(this, "employee1");
+        using var manager = await SignInAsync(this, "manager");
+        using var future = await SubmitAsync(employee, Submission("2027-01-04", "2027-01-08", type));
+        Assert.Equal(HttpStatusCode.Created, future.StatusCode);
+        foreach (var action in new[] { "cancel", "reject", "approve" })
+        {
+            using var created = await SubmitAsync(employee, Submission("2026-12-07", "2026-12-09", type));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var saved = (await created.Content.ReadFromJsonAsync<LeaveRequestResponse>())!;
+            await BalanceAssertions.CheckAsync(this);
+            using var result = action switch
+            {
+                "cancel" => await CancelAsync(employee, saved.Id, saved.Version),
+                "reject" => await DecideAsync(manager, saved.Id, action, new { reviewedVersion = saved.Version, reason = "Coverage" }),
+                _ => await DecideAsync(manager, saved.Id, action, new { reviewedVersion = saved.Version })
+            };
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            await BalanceAssertions.CheckAsync(this);
+        }
+        await using var restart = Factory.WithWebHostBuilder(_ => { });
+        using var client = restart.CreateClient();
+        await BalanceAssertions.CheckAsync(this);
+        var history = await ReadDatabaseAsync(this);
+        Assert.Equal(4, history.Length);
+        Assert.Equal(LeaveStatus.Pending, history.Single(r => r.StartDate.Year == 2027).Status);
+    }
+
+    [Theory]
     [InlineData("2028-01-03")]
     [InlineData("9999-12-30")]
     public async Task OrdinaryHostDoesNotInventFutureAllocations(string date)
