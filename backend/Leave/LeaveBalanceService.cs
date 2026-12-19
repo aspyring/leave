@@ -27,6 +27,31 @@ public sealed class LeaveBalanceService(AppDbContext database, LeaveAllocations 
     internal const string UnsupportedYear = "Leave is only allocated for 2026 and 2027.";
     internal bool Supports(int year) => allocations.Years.Contains(year);
 
+    internal async Task<LeaveBalanceResponse[]?> GetOwnBalancesAsync(long employeeId, int year, CancellationToken token)
+    {
+        if (!await database.Users.AnyAsync(u => u.Id == employeeId && u.Role == UserRole.Employee, token))
+            return null;
+
+        // A single statement sees balances and consumption from the same committed snapshot.
+        var rows = await database.LeaveBalances.AsNoTracking()
+            .Where(b => b.EmployeeId == employeeId && b.CalendarYear == year)
+            .OrderBy(b => b.LeaveTypeCode)
+            .Select(b => new
+            {
+                Balance = b,
+                Used = database.LeaveRequests.Where(r => r.EmployeeId == employeeId && r.StartDate.Year == year &&
+                    r.LeaveTypeCode == b.LeaveTypeCode && (r.Status == LeaveStatus.Pending || r.Status == LeaveStatus.Approved))
+                    .Sum(r => r.DaysTaken)
+            }).ToListAsync(token);
+        if (!rows.Select(r => r.Balance.LeaveTypeCode).SequenceEqual(LeaveAllocations.Types) ||
+            rows.Any(r => r.Balance.AllocatedDays != LeaveAllocations.Days(employeeId, r.Balance.LeaveTypeCode, year) ||
+                r.Balance.RemainingDays != r.Balance.AllocatedDays - r.Used))
+            throw new InvalidOperationException("Missing or inconsistent leave balances.");
+
+        return rows.Select(r => new LeaveBalanceResponse(r.Balance.LeaveTypeCode, year,
+            r.Balance.AllocatedDays, r.Balance.RemainingDays)).ToArray();
+    }
+
     // The caller owns the employee lock and transaction. Read consumption before
     // staging the current transition so that a missing row includes its reservation.
     internal async Task<LeaveBalance> LoadAsync(long employeeId, string type, int year, CancellationToken token)
