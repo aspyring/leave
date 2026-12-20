@@ -3,11 +3,16 @@ import { CalendarCheck } from "lucide-react";
 import { AuthProvider } from "@/components/auth-provider";
 import "./globals.css";
 
+/** Provides a common page title and description without embedding any user information. */
 export const metadata: Metadata = {
   title: "Leave Management",
   description: "Sign in to your Leave Management account.",
 };
 
+/**
+ * Shares one session provider across routes. Dashboard content opts into a wider card; the
+ * decorative landscape is hidden from assistive technology.
+ */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="font-sans">

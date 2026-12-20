@@ -6,12 +6,20 @@ import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import type { CurrentUser } from "@/lib/auth";
 
+/** Uses the same role set as the decoded session rather than accepting arbitrary route names. */
 type Role = CurrentUser["role"];
 
+/** Selects the landing route for a recognised identity. */
 export function homeFor(role: Role) {
   return role === "Employee" ? "/employee" : "/manager";
 }
 
+/**
+ * Redirects missing or mismatched identities before rendering protected children. The role prop
+ * controls navigation, not API permission.
+ * @remarks Keying the dashboard by account discards the previous user's forms, cached views and
+ * drafts even when both accounts have the same role.
+ */
 export function RoleHome({ role, children }: { role: Role; children: React.ReactNode }) {
   const { user, pending, error, signOut } = useAuth();
   if (!user) redirect("/login");

@@ -9,6 +9,10 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { getPending, listPending, type PendingRequest } from "@/lib/manager";
 
+/**
+ * Displays a successfully loaded queue, including an empty state. Opening a row passes its key
+ * rather than treating the list as a current review.
+ */
 function Queue({ rows, open }: { rows: PendingRequest[]; open: (id: number) => void }) {
   if (!rows.length) return (
     <div className="rounded-xl border border-dashed bg-teal-50/40 px-4 py-12 text-center">
@@ -44,6 +48,10 @@ function Queue({ rows, open }: { rows: PendingRequest[]; open: (id: number) => v
   );
 }
 
+/**
+ * Loads the queue for a null identifier or one reviewable snapshot otherwise. Only a successful
+ * detail read mounts the decision controls.
+ */
 function PendingView({ id, open, finish, draft }: {
   id: number | null;
   open: (id: number) => void;
@@ -57,6 +65,7 @@ function PendingView({ id, open, finish, draft }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    /** Ignores obsolete reads and distinguishes a vanished queue item from a service failure. */
     async function load() {
       try {
         const result = id === null ? await listPending(signal) : await getPending(id, signal);
@@ -91,15 +100,24 @@ function PendingView({ id, open, finish, draft }: {
   );
 }
 
+/** Announces view changes by moving keyboard focus to the newly mounted heading. */
 function focusHeading(node: HTMLHeadingElement | null) {
   node?.focus();
 }
 
+/**
+ * Switches between the shared queue and individual review. Changing the key on refresh discards
+ * stale data and confirmation state.
+ */
 export function ManagerDashboard() {
   const [id, setId] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<ReviewResult>();
 
+  /**
+   * Returns to a freshly loaded queue with a receipt or recovery message, or neither for ordinary
+   * navigation.
+   */
   function finish(outcome?: ReviewResult) {
     setResult(outcome);
     setId(null);

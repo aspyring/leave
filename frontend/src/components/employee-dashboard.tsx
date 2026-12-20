@@ -14,6 +14,10 @@ import { ApiError } from "@/lib/api";
 import { getRequest, listRequests } from "@/lib/employee";
 import type { LeaveRequest } from "@/lib/leave";
 
+/**
+ * Shows the returned history or an explicit empty state. Each keyboard-accessible row opens a
+ * fresh read by identifier.
+ */
 function RequestList({ rows, open }: { rows: LeaveRequest[]; open: (id: number) => void }) {
   if (!rows.length) return (
     <div className="rounded-xl border border-dashed bg-teal-50/40 px-4 py-12 text-center">
@@ -45,6 +49,10 @@ function RequestList({ rows, open }: { rows: LeaveRequest[]; open: (id: number) 
   );
 }
 
+/**
+ * A null identifier selects history. A detail view uses the saved start year for balances and
+ * offers cancellation only on a fresh Pending snapshot.
+ */
 function SavedRequests({ id, open, finish, message }: {
   id: number | null;
   open: (id: number) => void;
@@ -58,6 +66,7 @@ function SavedRequests({ id, open, finish, message }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    /** Discards obsolete successes and errors, including a late 401 after the view was replaced. */
     async function load() {
       try {
         const result = id === null ? await listRequests(signal) : await getRequest(id, signal);
@@ -98,10 +107,15 @@ function SavedRequests({ id, open, finish, message }: {
   );
 }
 
+/** Moves focus to the replacement heading without adding another stop to the tab order. */
 function focusHeading(node: HTMLHeadingElement | null) {
   node?.focus();
 }
 
+/**
+ * Coordinates history, detail and submission. Initially selects the Mauritius year if supported,
+ * otherwise the last allocation year. A saved submission selects its own year.
+ */
 export function EmployeeDashboard() {
   const [year, setYear] = useState(() => {
     const current = Number(todayInMauritius().slice(0, 4));
@@ -111,6 +125,10 @@ export function EmployeeDashboard() {
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState<string>();
 
+  /**
+   * Reloads detail and availability after a cancellation attempt, carrying any failure message into
+   * the new view.
+   */
   function finish(failure?: string) {
     // Unmount the old confirmation. Only a fresh Pending read can enable another attempt.
     setMessage(failure);
