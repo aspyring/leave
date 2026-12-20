@@ -87,7 +87,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new CreationResult.Invalid("endDate", "Start and end dates must be in the same calendar year.");
         }
 
-        var workingDays = LeaveCalculator.CountWorkingDays(start, end);
+        var workingDays = LeaveCalculator.CountWorkingDays(start, end, []);
         if (workingDays == 0)
         {
             return new CreationResult.Invalid("endDate", "Select a range containing at least one working day.");
