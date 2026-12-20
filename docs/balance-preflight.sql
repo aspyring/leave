@@ -1,4 +1,5 @@
 -- Run with psql -X -v ON_ERROR_STOP=1. This report never writes or repairs data.
+-- Use one snapshot so the history and entitlement reports describe the same committed state.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT current_database(), current_user, to_regclass('public.leave_balances') IS NOT NULL AS has_balances;
 SELECT to_regclass('public.leave_balances') IS NOT NULL AS has_balances \gset
@@ -11,6 +12,8 @@ WHERE u.role <> 'Employee' OR r.leave_type_code NOT IN ('Annual', 'Sick')
    OR extract(year FROM r.start_date) NOT IN (2026, 2027)
 GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4;
 
+-- Build every expected key, even for employees without requests. The full join also exposes stored keys
+-- outside policy. Only active requests contribute their original saved durations.
 WITH policy AS (
     SELECT u.id AS employee_id, t.leave_type_code, y.calendar_year, t.days
     FROM users u CROSS JOIN (VALUES ('Annual', 22), ('Sick', 15)) t(leave_type_code, days)
@@ -22,6 +25,8 @@ WITH policy AS (
     FROM leave_requests WHERE status IN ('Pending', 'Approved')
     GROUP BY 1, 2, 3
 ), stored AS (
+-- Before migration the table need not exist. Substitute an empty relation with matching column types
+-- rather than querying a missing table.
 \if :has_balances
     SELECT employee_id, leave_type_code, calendar_year, allocated_days, remaining_days FROM leave_balances
 \else
