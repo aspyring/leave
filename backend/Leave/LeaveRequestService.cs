@@ -102,6 +102,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new CreationResult.Overlap();
         }
 
+        // the system supports years 2026, 2027 only so we only need to seed public holidays for these two years, alternative would be to have a public holiday api
         if (!balances.Supports(start.Year))
             return new CreationResult.Invalid("startDate", LeaveBalanceService.UnsupportedYear);
         var failure = await balances.ReserveAsync(employeeId, leaveTypeCode, start.Year, workingDays, cancellationToken);
@@ -146,7 +147,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     internal Task<bool> IsCurrentManagerAsync(long managerId, CancellationToken cancellationToken) =>
         database.Users.AnyAsync(user => user.Id == managerId && user.Role == UserRole.Manager, cancellationToken);
 
-    /// <summary>Builds the shared Pending projection without tracking entities for later decisions.</summary>
+    /// <summary>Builds the shared Pending request queue without tracking entities for later decisions.</summary>
     /// <param name="id">The request key, or null for the whole queue where supported.</param>
     /// <returns>An oldest-first query with the key breaking timestamp ties.</returns>
     private IQueryable<ManagerLeaveRequestResponse> ForReview(long? id = null) =>
@@ -285,7 +286,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     }
 
     /// <summary>
-    /// Cancels only the owner's reviewed Pending revision. The row remains in history without a manager
+    /// Cancels only the owner's reviewed Pending request revision. The row remains in history without a manager
     /// decision.
     /// </summary>
     /// <param name="employeeId">The account identifier of the employee who owns the leave.</param>
