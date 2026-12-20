@@ -2,13 +2,27 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Leave.Api.Data;
 
+/// <summary>
+/// Maps the leave model to PostgreSQL and tracks related changes for a single scope. Request and balance
+/// services must share this context so that one save participates in one transaction.
+/// </summary>
+/// <param name="options">The provider and seeding configuration supplied by the host.</param>
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    /// <summary>The accounts used for authentication, ownership and decision references.</summary>
     public DbSet<User> Users => Set<User>();
+    /// <summary>The reference data shared by requests and allocations.</summary>
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
+    /// <summary>The history from which active consumption is derived.</summary>
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+    /// <summary>The stored entitlements checked against request history.</summary>
     public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
 
+    /// <summary>
+    /// Configures row-level integrity. Cross-row overlap, role checks and reconciliation still require the
+    /// service layer.
+    /// </summary>
+    /// <param name="modelBuilder">The model used for database access and migration comparisons.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var users = modelBuilder.Entity<User>();
@@ -31,6 +45,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         types.Property(type => type.Code).HasColumnName("code").HasMaxLength(16);
         types.Property(type => type.DisplayName).HasColumnName("display_name").HasMaxLength(120);
 
+        // Numeric (5, 1) stores one fractional digit. The checks restrict that digit to half-day steps and keep
+        // the remainder within the allocation. The key prevents duplicate entitlements, not concurrent spending.
         var balances = modelBuilder.Entity<LeaveBalance>();
         balances.ToTable("leave_balances", table =>
         {
@@ -60,6 +76,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                     OR (day_part IN ('Morning', 'Afternoon') AND start_date = end_date AND days_taken = 0.5)
                 )
                 """);
+            // Cancellation is an employee action. Requiring both manager fields together prevents partial decisions
+            // and keeps them off cancelled rows.
             table.HasCheckConstraint("ck_requests_decision", """
                 (status IN ('Pending', 'Cancelled') AND decided_by_id IS NULL AND decided_at IS NULL)
                 OR (status IN ('Approved', 'Rejected') AND decided_by_id IS NOT NULL AND decided_at IS NOT NULL)
@@ -85,6 +103,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         requests.Property(request => request.UpdatedAt).HasColumnName("updated_at");
         requests.Property(request => request.Version).HasColumnName("version").IsConcurrencyToken().HasDefaultValue(1);
 
+        // Restrict deletion so that removing a referenced account or type cannot erase or detach history.
         requests.HasOne<User>().WithMany().HasForeignKey(request => request.EmployeeId)
             .OnDelete(DeleteBehavior.Restrict);
         requests.HasOne<User>().WithMany().HasForeignKey(request => request.DecidedById)
@@ -92,6 +111,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         requests.HasOne<LeaveType>().WithMany().HasForeignKey(request => request.LeaveTypeCode)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // The index helps find conflicting ranges but does not enforce exclusivity. Writers must lock the owner.
         requests.HasIndex(request => new { request.EmployeeId, request.Status, request.StartDate, request.EndDate })
             .HasDatabaseName("ix_requests_overlap");
         requests.HasIndex(request => new { request.EmployeeId, request.CreatedAt })
