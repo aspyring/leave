@@ -11,6 +11,10 @@ import { ApiError } from "@/lib/api";
 import { cancelRequest } from "@/lib/employee";
 import type { LeaveRequest } from "@/lib/leave";
 
+/**
+ * Confirms withdrawal of the displayed Pending revision. Initial focus favours keeping the
+ * request. The parent reloads detail when the attempt finishes.
+ */
 export function CancellationDialog({ request, finish }: {
   request: LeaveRequest;
   finish: (message?: string) => void;
@@ -20,6 +24,10 @@ export function CancellationDialog({ request, finish }: {
   const keep = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
 
+  /**
+   * Prevents repeat confirmation and ignores completion after unmount. A conflict or uncertain
+   * result requires a fresh read, never an automatic retry.
+   */
   async function confirm() {
     if (saving || pending) return;
     setSaving(true);

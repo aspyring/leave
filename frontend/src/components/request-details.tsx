@@ -1,6 +1,7 @@
 import type { LeaveDetails, LeaveRequest } from "@/lib/leave";
 import type { PendingRequest } from "@/lib/manager";
 
+/** Pairs each state with a colour while retaining a visible text label. */
 const statusStyles = {
   Pending: "bg-amber-100 text-amber-950",
   Approved: "bg-emerald-100 text-emerald-900",
@@ -8,10 +9,15 @@ const statusStyles = {
   Cancelled: "bg-slate-100 text-slate-800",
 };
 
+/** Display UTC audit instants in Mauritius time regardless of the device time zone. */
 const timestamp = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Indian/Mauritius", dateStyle: "medium", timeStyle: "short",
 });
 
+/**
+ * Shows calendar dates verbatim to avoid shifting them across midnight. A single date is shown
+ * once.
+ */
 export function Dates({ startDate, endDate }: LeaveDetails) {
   return (
     <span className="text-sm tabular-nums">
@@ -21,6 +27,7 @@ export function Dates({ startDate, endDate }: LeaveDetails) {
   );
 }
 
+/** Names the saved state so colour is not the only cue. */
 export function Status({ status }: LeaveDetails) {
   return (
     <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}>
@@ -29,10 +36,15 @@ export function Status({ status }: LeaveDetails) {
   );
 }
 
+/** Formats a working-day quantity for either a charge or a balance. */
 export function duration(days: number) {
   return `${days} working ${days === 1 ? "day" : "days"}`;
 }
 
+/**
+ * Renders only the fields available in the supplied projection: employee identity for review,
+ * decision details for saved outcomes. The duration comes from the server.
+ */
 export function RequestDetails({ request }: { request: LeaveRequest | PendingRequest }) {
   return (
     <article className="space-y-5 rounded-xl border p-5">

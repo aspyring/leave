@@ -12,11 +12,19 @@ import { ApiError } from "@/lib/api";
 import type { LeaveRequest } from "@/lib/leave";
 import { decide, type Decision, type PendingRequest } from "@/lib/manager";
 
+/**
+ * A confirmed decision carries a receipt. A failure may retain a rejection draft bound to the
+ * exact request and version.
+ */
 export type ReviewResult = { saved: LeaveRequest; draft?: never } | {
   message: string;
   draft?: { id: number; version: number; reason: string };
 };
 
+/**
+ * Confirms one action against the displayed snapshot. Focus starts on the explanation for
+ * rejection and on the safe exit for approval. Dismissal is blocked during the write.
+ */
 export function DecisionDialog({ request, action, initialReason = "", finish }: {
   request: PendingRequest;
   action: Decision["action"];
@@ -33,11 +41,16 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
   const rejecting = action === "reject";
   const { id, version } = request;
 
+  /** Keeps the dialog open and returns focus to the field linked to the error. */
   function invalidReason(message: string) {
     setError(message);
     input.current?.focus();
   }
 
+  /**
+   * Checks rejection text for immediate feedback and sends the reviewed revision once. Only a
+   * confirmed response becomes a receipt. Stale decisions return to the queue for review.
+   */
   async function confirm() {
     if (saving || pending) return;
     if (rejecting && (!/\P{White_Space}/u.test(reason) || reason.includes("\0"))) {
@@ -62,6 +75,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
       if (status === 400) {
         if (rejecting && cause instanceof ApiError) {
           const problem = await cause.validation?.json().catch(() => null);
+          // Model binding and service validation can name the same field with different capitalisation.
           if (problem?.errors?.Reason || problem?.errors?.reason) {
             setSaving(false);
             invalidReason("Check the rejection reason. Enter a non-blank reason without null characters.");

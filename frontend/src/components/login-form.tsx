@@ -6,13 +6,19 @@ import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+/** Local field guidance, distinct from a failed server authentication attempt. */
 type Errors = { email?: string; password?: string };
 
+/** Collects credentials with labelled controls and associates each validation error with its field. */
 export function LoginForm() {
   const { signIn, pending, error, notice } = useAuth();
   const [visible, setVisible] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
 
+  /**
+   * Focuses the first invalid control, prevents another attempt while pending and preserves password
+   * whitespace. Only the API verifies credentials.
+   */
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;

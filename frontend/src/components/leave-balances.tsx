@@ -6,8 +6,13 @@ import { ApiError } from "@/lib/api";
 import { allocationYears, type Balance } from "@/lib/balances";
 import { getBalances } from "@/lib/employee";
 
+/**
+ * The year selects the snapshot. An optional category narrows the display and a supplied duration
+ * enables a preview.
+ */
 type Props = { year: number; type?: string; days?: number | null };
 
+/** Avoids querying unsupported years and isolates each account, year and retry in a fresh view. */
 export function LeaveBalances(props: Props) {
   const { user } = useAuth();
   const [retry, setRetry] = useState(0);
@@ -19,6 +24,10 @@ export function LeaveBalances(props: Props) {
   return <BalanceSnapshot key={`${user?.id}:${props.year}:${retry}`} {...props} retry={() => setRetry(n => n + 1)} />;
 }
 
+/**
+ * Displays validated server totals or an explicit loading or retry state. A projected remainder
+ * uses the last read only and cannot guarantee a reservation.
+ */
 function BalanceSnapshot({ year, type, days, retry }: Props & { retry: () => void }) {
   const { expireSession } = useAuth();
   const [rows, setRows] = useState<Balance[]>();

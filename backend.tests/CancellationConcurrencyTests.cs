@@ -8,20 +8,37 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Exercises cancellation against competing writes and database failures using independently authenticated
+/// clients.
+/// </summary>
 public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
+    /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource DataSource => fixture.Factory.Services.GetRequiredService<NpgsqlDataSource>();
+    /// <summary>The synthetic request date reserved for these cases.</summary>
     private static readonly DateOnly Day = new(2027, 9, 1);
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public CancellationConcurrencyTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>
+    /// Queues cancellation and a competitor in a known order. Only one terminal transition may persist;
+    /// replacement leave needs the dates released first.
+    /// </summary>
+    /// <param name="action">The competing cancellation, decision or submission.</param>
+    /// <param name="cancelFirst">Whether cancellation queues before the competitor.</param>
+    /// <param name="expected">The expected outcome after the competing operations.</param>
     [Theory]
     [InlineData("cancel", true, LeaveStatus.Cancelled)]
     [InlineData("approve", true, LeaveStatus.Cancelled)]
@@ -37,6 +54,7 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
         var day = action == "submit" ? Day.AddDays(cancelFirst ? 1 : 2) : Day;
         var id = await SeedAsync(fixture, day, day);
         var date = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // Defer the competing call so each case can choose which writer enters the observed lock queue first.
         Task<HttpResponseMessage> Compete() => action switch
         {
             "cancel" => CancelAsync(other, id, 1),
@@ -78,6 +96,10 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Holds the employee lock through the command timeout and checks unchanged history before a successful
+    /// retry.
+    /// </summary>
     [Fact]
     public async Task LockTimeoutIsNotAStateConflict()
     {
@@ -98,6 +120,11 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Checks that a trigger which suppresses or fails an update causes a safe server error, not a stale-review
+    /// conflict. Removing the trigger permits a new attempt.
+    /// </summary>
+    /// <param name="suppress">True to suppress an update, false to raise a database error.</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

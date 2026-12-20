@@ -6,8 +6,16 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Leave.Api.Auth;
 
+/// <summary>Configures cookie-only validation of signed JSON Web Tokens (JWTs) and safe API failures.</summary>
 internal static class JwtAuthentication
 {
+    /// <summary>Registers issuance and validation against the same key, claim names and clock.</summary>
+    /// <remarks>
+    /// Signature, algorithm, issuer and audience checks establish provenance. The subject and role checks then
+    /// reject identities the leave policies cannot interpret. Validation does not query the account on every
+    /// request.
+    /// </remarks>
+    /// <param name="services">The API dependency registrations.</param>
     public static void AddLeaveJwt(this IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
@@ -35,6 +43,8 @@ internal static class JwtAuthentication
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.Zero,
                     RoleClaimType = JwtTokenService.RoleClaim,
+                    // The validity interval includes the start but excludes expiry. No grace period extends the one-hour
+                    // session.
                     LifetimeValidator = (notBefore, expires, _, _) =>
                     {
                         var now = clock.GetUtcNow().UtcDateTime;
@@ -80,6 +90,11 @@ internal static class JwtAuthentication
             });
     }
 
+    /// <summary>Reports an authentication or role failure without revealing token validation details.</summary>
+    /// <param name="context">The current HTTP exchange.</param>
+    /// <param name="status">401 for absent or invalid authentication, or 403 for a denied role.</param>
+    /// <param name="outcome">A fixed diagnostic label rather than client data.</param>
+    /// <returns>A task that writes the problem response.</returns>
     private static Task RejectAsync(HttpContext context, int status, string outcome)
     {
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Leave.Api.Security");
@@ -87,10 +102,18 @@ internal static class JwtAuthentication
         return Results.Problem(statusCode: status).ExecuteAsync(context);
     }
 
+    /// <summary>Reads a positive account key from a principal already validated by the authentication handler.</summary>
+    /// <param name="principal">The current identity, if present.</param>
+    /// <param name="userId">The parsed identifier, usable only on success.</param>
+    /// <returns>False for a missing, malformed or non-positive subject.</returns>
     public static bool TryGetUserId(ClaimsPrincipal? principal, out long userId) =>
         long.TryParse(principal?.FindFirstValue(JwtTokenService.SubjectClaim),
             NumberStyles.None, CultureInfo.InvariantCulture, out userId) && userId > 0;
 
+    /// <summary>Decodes the configured signing material without including its value in diagnostics.</summary>
+    /// <param name="configuration">The host settings, including environment overrides.</param>
+    /// <returns>The symmetric key shared by issuance and validation.</returns>
+    /// <exception cref="InvalidOperationException">The setting does not decode to 32 to 256 bytes.</exception>
     private static SymmetricSecurityKey ReadKey(IConfiguration configuration)
     {
         var encoded = configuration["Authentication:SigningKey"];

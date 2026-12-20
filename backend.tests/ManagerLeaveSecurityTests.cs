@@ -8,21 +8,36 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Tests manager identity, request integrity and safe diagnostics on the application routes.
+/// </summary>
 public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The exact origin used as a positive control.</summary>
     private const string Origin = "http://localhost:3000";
+    /// <summary>Synthetic private text used to detect disclosure.</summary>
     private const string Reason = "Sensitive synthetic reason";
+    /// <summary>The synthetic request date reserved for these cases.</summary>
     private static readonly DateOnly Date = new(2027, 9, 6);
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public ManagerLeaveSecurityTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>Exercises review and decision routes with a denied session and checks for leaked text.</summary>
+    /// <param name="client">The client carrying the session under test.</param>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="status">The expected authentication or authorisation failure.</param>
+    /// <returns>A task covering the denial assertions.</returns>
     private static async Task AssertDeniedAsync(HttpClient client, long id, HttpStatusCode status)
     {
         using var queue = await client.GetAsync($"{Requests}/pending");
@@ -36,6 +51,7 @@ public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisp
         }
     }
 
+    /// <summary>Checks the routes with missing, invalid or expired credentials and verifies unchanged history.</summary>
     [Fact]
     public async Task AllRoutesRequireValidManagerCookie()
     {
@@ -61,6 +77,7 @@ public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
     }
 
+    /// <summary>Changes the account behind a valid cookie to prove manager actions recheck the database.</summary>
     [Fact]
     public async Task StaleManagerClaimCannotViewOrDecide()
     {
@@ -85,6 +102,8 @@ public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisp
         }
     }
 
+    /// <summary>Checks preflight permissions and rejected writes before a valid decision succeeds.</summary>
+    /// <param name="action">The manager action to exercise.</param>
     [Theory]
     [InlineData("approve")]
     [InlineData("reject")]
@@ -131,6 +150,8 @@ public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equal("true", Assert.Single(success.Headers.GetValues("Access-Control-Allow-Credentials")));
     }
 
+    /// <summary>Requires rejection of extra fields without exposing their contents or changing the row.</summary>
+    /// <param name="action">The manager action to exercise.</param>
     [Theory]
     [InlineData("approve")]
     [InlineData("reject")]
@@ -158,6 +179,7 @@ public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisp
         Assert.DoesNotContain(fixture.Logs.Messages, line => line.Contains("Private overpost marker", StringComparison.Ordinal));
     }
 
+    /// <summary>Matches successful and conflicting decisions to diagnostics without recording private values.</summary>
     [Fact]
     public async Task DecisionsAndConflictsAreCorrelatedWithoutLoggingSensitiveFields()
     {

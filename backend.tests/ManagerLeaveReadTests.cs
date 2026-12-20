@@ -8,8 +8,14 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Checks the shared queue contract separately from decision writes.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class ManagerLeaveReadTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>
+    /// Verifies oldest-first ordering, stable ties, limited employee fields and exclusion of terminal requests
+    /// without changing history.
+    /// </summary>
     [Fact]
     public async Task QueueAndDetailsExposeOnlyPendingReviewFieldsAcrossEmployees()
     {
@@ -55,6 +61,8 @@ public sealed class ManagerLeaveReadTests(ApiFixture fixture) : IClassFixture<Ap
         Assert.Equivalent(before, await ReadDatabaseAsync(fixture), strict: true);
     }
 
+    /// <summary>Distinguishes anonymous and wrong-role responses for both review routes.</summary>
+    /// <param name="path">The queue or detail route suffix.</param>
     [Theory]
     [InlineData("pending")]
     [InlineData("1")]

@@ -10,8 +10,15 @@ using Microsoft.Extensions.Options;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Checks the complete browser session contract against seeded accounts and test-only role probes.
+/// </summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>Checks normalised identity, private responses, cookie scope and loss of access after logout.</summary>
+    /// <param name="email">The synthetic sign-in address.</param>
+    /// <param name="role">The seeded role expected in the profile.</param>
     [Theory]
     [InlineData("  EMPLOYEE1@example.test  ", "Employee")]
     [InlineData("employee2@example.test", "Employee")]
@@ -41,6 +48,12 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
     }
 
+    /// <summary>
+    /// Requires identical failures without a cookie for unknown accounts and incorrect passwords, including
+    /// extra whitespace.
+    /// </summary>
+    /// <param name="email">The synthetic sign-in address.</param>
+    /// <param name="password">The password supplied for this attempt.</param>
     [Theory]
     [InlineData("employee1@example.test", "wrong")]
     [InlineData("missing@example.test", "wrong")]
@@ -54,6 +67,10 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
+    /// <summary>Distinguishes an anonymous challenge from a role denial and verifies the fallback policy.</summary>
+    /// <param name="email">The synthetic sign-in address.</param>
+    /// <param name="allowed">The probe matching the account role.</param>
+    /// <param name="forbidden">The opposite role probe.</param>
     [Theory]
     [InlineData("employee1@example.test", "employee", "manager")]
     [InlineData("manager@example.test", "manager", "employee")]
@@ -72,6 +89,9 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
+    /// <summary>
+    /// Verifies a successful legacy login replaces the stored hash and preserves significant whitespace.
+    /// </summary>
     [Fact]
     public async Task LoginUpgradesLegacyHashAndPreservesPasswordWhitespace()
     {
@@ -97,6 +117,10 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(PasswordVerificationResult.Success, hasher.VerifyHashedPassword(updated, updated.PasswordHash, password));
     }
 
+    /// <summary>
+    /// Shows that profile restoration rechecks the database but a previously issued role claim still passes a
+    /// claim-only policy.
+    /// </summary>
     [Fact]
     public async Task CurrentUserRejectsChangedRoleWithoutClaimingGlobalRevocation()
     {
@@ -119,6 +143,15 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.NoContent, oldPolicy.StatusCode);
     }
 
+    /// <summary>
+    /// Builds a browser-like POST, allowing individual security headers to be omitted for negative cases.
+    /// </summary>
+    /// <param name="client">The client carrying the session under test.</param>
+    /// <param name="path">The API route under test.</param>
+    /// <param name="content">The optional request payload.</param>
+    /// <param name="origin">The simulated browser origin, omitted when null.</param>
+    /// <param name="csrf">The custom header value, omitted when null.</param>
+    /// <returns>The response for the caller to inspect and dispose.</returns>
     internal static async Task<HttpResponseMessage> SendPostAsync(HttpClient client, string path, HttpContent? content = null,
         string? origin = "http://localhost:3000", string? csrf = "1")
     {
@@ -134,9 +167,18 @@ public sealed class AuthTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         return await client.SendAsync(request);
     }
 
+    /// <summary>Exercises the real login action using the standard browser headers.</summary>
+    /// <param name="client">The client carrying the session under test.</param>
+    /// <param name="email">The synthetic sign-in address.</param>
+    /// <param name="password">The password supplied for this attempt.</param>
+    /// <returns>The unmodified login response, including any cookie.</returns>
     internal static Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password) =>
         SendPostAsync(client, "/api/auth/login", JsonContent.Create(new { email, password }));
 
+    /// <summary>Checks host-only scope, script protection, same-site policy, path and transport flags.</summary>
+    /// <param name="response">The response whose contract is being checked.</param>
+    /// <param name="secure">Whether the transport requires a Secure cookie.</param>
+    /// <returns>The single Set-Cookie value for further assertions.</returns>
     internal static string AssertCookie(HttpResponseMessage response, bool secure)
     {
         var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));

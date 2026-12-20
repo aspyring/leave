@@ -5,8 +5,16 @@ using Npgsql;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Bypasses API validation with direct SQL to test PostgreSQL constraints independently.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class LeaveBalanceSchemaTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>
+    /// Requires a check violation for invalid bounds, unsupported precision, non-finite amounts or year zero.
+    /// </summary>
+    /// <param name="allocated">The allowance cast to a database numeric value.</param>
+    /// <param name="remaining">The remainder cast in PostgreSQL to exercise its special values.</param>
+    /// <param name="year">The year tested independently of the API year policy.</param>
     [Theory]
     [InlineData("22", "-0.5", 2025)]
     [InlineData("22", "23", 2025)]
@@ -27,6 +35,10 @@ public sealed class LeaveBalanceSchemaTests(ApiFixture fixture) : IClassFixture<
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
     }
 
+    /// <summary>
+    /// Uses an unseeded year inside an uncommitted transaction to distinguish valid storage precision from a
+    /// duplicate composite key. This does not enable half-day submissions.
+    /// </summary>
     [Fact]
     public async Task AcceptsHalfDayPrecisionButNotDuplicateAllocations()
     {

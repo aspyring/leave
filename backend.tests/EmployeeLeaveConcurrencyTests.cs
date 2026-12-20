@@ -7,19 +7,34 @@ using static Leave.Api.Tests.EmployeeLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Verifies the lock boundary for submissions using separate connections to the same test database.
+/// </summary>
 public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
+    /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource DataSource => fixture.Factory.Services.GetRequiredService<NpgsqlDataSource>();
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public EmployeeLeaveConcurrencyTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>
+    /// Queues two writers before release. Overlapping dates admit one request; disjoint dates admit both
+    /// regardless of which client wins.
+    /// </summary>
+    /// <param name="secondDate">The date that controls whether the two submissions overlap.</param>
+    /// <param name="expectedSecondOutcome">The other result besides one guaranteed creation, independent of response order.</param>
+    /// <param name="expectedRows">The expected number of stored requests in the tested range.</param>
     [Theory]
     [InlineData("2027-05-04", HttpStatusCode.Conflict, 1)]
     [InlineData("2027-05-11", HttpStatusCode.Created, 2)]
@@ -55,6 +70,7 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>Shows that locking one employee does not prevent another from reserving the same dates.</summary>
     [Fact]
     public async Task OtherEmployeeCanSubmitWhileFirstEmployeeIsLocked()
     {
@@ -75,6 +91,9 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Distinguishes a storage timeout from a business conflict and verifies a new attempt after release.
+    /// </summary>
     [Fact]
     public async Task LockTimeoutIsSafeAndSubsequentSubmissionCanSucceed()
     {
@@ -97,6 +116,10 @@ public sealed class EmployeeLeaveConcurrencyTests : IClassFixture<ApiFixture>, I
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Forces an error after insertion, checks that neither the row nor the charge survives, then removes the
+    /// trigger and retries.
+    /// </summary>
     [Fact]
     public async Task WriteFailureRollsBackAndReleasesEmployeeLock()
     {

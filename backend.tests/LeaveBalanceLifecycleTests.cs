@@ -9,9 +9,16 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Provides a persisted-state check independent of the balance service.</summary>
 internal static class BalanceAssertions
 {
     // Deliberately use a fresh scope and an in-memory sum independent of the production query.
+    /// <summary>
+    /// Checks eight balances for two employees, two categories and two years against saved active durations.
+    /// Call only after competing writes have finished.
+    /// </summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
+    /// <returns>A task covering fresh reads and all allowance assertions.</returns>
     internal static async Task CheckAsync(ApiFixture fixture)
     {
         using var scope = fixture.Factory.Services.CreateScope();
@@ -30,8 +37,18 @@ internal static class BalanceAssertions
     }
 }
 
+/// <summary>
+/// Verifies reservation, release and isolation of yearly entitlements across the request lifecycle.
+/// </summary>
 public sealed class LeaveBalanceLifecycleTests : ApiFixture
 {
+    /// <summary>
+    /// Spends the full allowance, refuses an extra day and checks stale, successful and repeated transitions.
+    /// Approval runs last because it retains the charge.
+    /// </summary>
+    /// <param name="type">The allocation code, Annual or Sick.</param>
+    /// <param name="end">The inclusive last calendar date.</param>
+    /// <param name="days">The independently expected working-day charge.</param>
     [Theory]
     [InlineData("Annual", "2027-02-02", 22)]
     [InlineData("Sick", "2027-01-22", 15)]
@@ -51,6 +68,7 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
             using var excess = await SubmitAsync(employee, Submission("2027-03-01", "2027-03-01", type));
             await AssertProblemAsync(excess, HttpStatusCode.BadRequest);
             Assert.Contains("Requested: 1 day. Available: 0 days.", await excess.Content.ReadAsStringAsync());
+            // Keep the action fixed and vary only the revision to distinguish stale, accepted and repeated attempts.
             Task<HttpResponseMessage> Transition(int version) => action switch
             {
                 "cancel" => CancelAsync(employee, saved.Id, version),
@@ -75,6 +93,11 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
         await BalanceAssertions.CheckAsync(this);
     }
 
+    /// <summary>
+    /// Keeps a future reservation while processing each earlier-year outcome, then starts a second host against
+    /// the same database.
+    /// </summary>
+    /// <param name="type">The allocation code, Annual or Sick.</param>
     [Theory]
     [InlineData("Annual")]
     [InlineData("Sick")]
@@ -108,6 +131,8 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
         Assert.Equal(LeaveStatus.Pending, history.Single(r => r.StartDate.Year == 2027).Status);
     }
 
+    /// <summary>Confirms that a finite date alone cannot extend the ordinary two-year policy.</summary>
+    /// <param name="date">A finite weekday outside the configured allocation years.</param>
     [Theory]
     [InlineData("2028-01-03")]
     [InlineData("9999-12-30")]

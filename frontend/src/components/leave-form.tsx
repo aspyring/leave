@@ -12,8 +12,13 @@ import { duration } from "@/components/request-details";
 import { assessDates } from "@/lib/working-days";
 import type { LeaveInput } from "@/lib/leave";
 
+/** Maps recognised submission fields to the guidance shown beside their controls. */
 type Errors = Partial<Record<keyof LeaveInput, string>>;
 
+/**
+ * Takes the first message for each known field from a validation problem. An unreadable or
+ * unfamiliar body leaves the form to show general guidance.
+ */
 async function validationErrors(response?: Response) {
   const problem = await response?.json().catch(() => null);
   const errors: Errors = {};
@@ -24,6 +29,11 @@ async function validationErrors(response?: Response) {
   return errors;
 }
 
+/**
+ * Previews working days and available leave without deciding eligibility. The supplied year is a
+ * fallback until a start date is entered. Back leaves the form; successful submission reports the
+ * saved year.
+ */
 export function LeaveForm({ year, back, submitted }: {
   year: number;
   back: () => void;
@@ -42,11 +52,16 @@ export function LeaveForm({ year, back, submitted }: {
 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    // Wait for the error markup and enabled controls before moving focus after a submission attempt.
     if (!saving && attempt) {
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
     }
   }, [attempt, saving]);
 
+  /**
+   * Rechecks the current form values before sending only category and dates. Blocks duplicate
+   * attempts while saving or while the previous outcome is unknown.
+   */
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || pending || uncertain) return;
@@ -79,10 +94,12 @@ export function LeaveForm({ year, back, submitted }: {
         setErrors({ startDate: "These dates overlap a pending or approved request. Choose another range." });
       } else if (cause instanceof ApiError && status === 400) {
         const issues = await validationErrors(cause.validation);
+        // Server validation may reflect a newer balance than the preview. Remount the snapshot to fetch it again.
         setRevision(value => value + 1);
         setErrors(issues);
         if (!Object.keys(issues).length) setFailure("Check your leave type and dates and try again.");
       } else {
+        // A lost response may hide a committed reservation. Direct the employee to history rather than retrying.
         setUncertain(true);
         setFailure("We couldn’t confirm whether your request was saved. Check My requests before submitting again.");
       }

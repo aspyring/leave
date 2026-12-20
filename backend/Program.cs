@@ -17,6 +17,8 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.JwtBearer", LogLe
     // Save failures can include user data in the provider exception. ApiExceptionHandler logs type and trace only.
     .AddFilter("Microsoft.EntityFrameworkCore.Update", LogLevel.None)
     .AddFilter("Npgsql", LogLevel.None);
+// Use the same trace identifier in problem responses and diagnostics so callers need not repeat private
+// inputs.
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
     context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
 builder.Services.AddControllers().AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
@@ -28,6 +30,8 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton(new LeaveAllocations(2026, 2027));
 builder.Services.AddScoped<LeaveBalanceService>();
 builder.Services.AddScoped<LeaveRequestService>();
+// Protect endpoints by default. Anonymous actions must opt out explicitly, while role policies narrow
+// access further.
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser().Build())
@@ -37,6 +41,9 @@ builder.Services.AddSingleton<BrowserSecurity>();
 builder.Services.AddCors();
 builder.Services.AddOptions<CorsOptions>().Configure<BrowserSecurity>((options, security) => security.ConfigureCors(options));
 
+// Share connection pooling, not change tracking. The three-second connection and command limits bound
+// waits, including lock contention. A timeout is a storage failure, not proof of an overlap or stale
+// decision.
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder
 {
     Host = builder.Configuration["Database:Host"] ?? "localhost",
@@ -47,6 +54,8 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(new NpgsqlConnectionS
     Timeout = 3,
     CommandTimeout = 3
 }.ConnectionString));
+// Each request scope gets one context. Only local assessment hosts pass a demo password to the repeated
+// seed.
 builder.Services.AddDbContext<AppDbContext>((services, options) =>
     options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>())
         .UseSeeding((context, _) =>
@@ -54,6 +63,7 @@ builder.Services.AddDbContext<AppDbContext>((services, options) =>
                 ? builder.Configuration["Database:DemoPassword"] : null)));
 
 var app = builder.Build();
+// Fail on invalid signing or browser settings before attempting database changes.
 _ = app.Services.GetRequiredService<SymmetricSecurityKey>();
 var browserSecurity = app.Services.GetRequiredService<BrowserSecurity>();
 
@@ -87,6 +97,7 @@ app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api"))
     {
+        // Apply no-store just before headers leave, including for private responses and error paths.
         context.Response.OnStarting(() =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -98,6 +109,8 @@ app.Use(async (context, next) =>
 app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
 app.UseStatusCodePages();
 app.UseRouting();
+// Handle browser preflight before the request guard. Authenticate the cookie before evaluating role
+// policies.
 app.UseCors();
 app.Use((context, next) => browserSecurity.CheckRequestAsync(context, next, app.Logger));
 app.UseAuthentication();
@@ -106,4 +119,5 @@ app.MapControllers();
 
 app.Run();
 
+/// <summary>Exposes the application entry point to integration tests that host the real HTTP pipeline.</summary>
 public partial class Program;

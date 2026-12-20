@@ -1,3 +1,5 @@
+# The API builds from the repository root to read the SDK selection. Allow only that file and backend
+# sources, excluding local build output and environment files.
 **
 !global.json
 !backend/

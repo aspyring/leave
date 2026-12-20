@@ -4,8 +4,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Leave.Api.Auth;
 
+/// <summary>Verifies credentials and rechecks account details when a browser restores its session.</summary>
+/// <param name="database">The scoped context shared by the operation.</param>
+/// <param name="hasher">The Identity password hasher used for stored credentials.</param>
+/// <param name="dummy">A synthetic verifier for unknown addresses.</param>
 public sealed class AuthService(AppDbContext database, IPasswordHasher<User> hasher, DummyPasswordHash dummy)
 {
+    /// <summary>Verifies a stored password hash without tracking the account for a later unconditional update.</summary>
+    /// <remarks>
+    /// An unknown address incurs verification work too, but can never authenticate. A successful verification
+    /// may request a stronger hash. Only replace the hash that was actually verified.
+    /// </remarks>
+    /// <param name="email">The trimmed, lower-case sign-in address.</param>
+    /// <param name="password">The unmodified password supplied for this attempt.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The detached account for token issuance, or null on failure, including a lost hash upgrade race.</returns>
     public async Task<User?> AuthenticateAsync(string email, string password, CancellationToken cancellationToken)
     {
         var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(
@@ -34,6 +47,14 @@ public sealed class AuthService(AppDbContext database, IPasswordHasher<User> has
         return user;
     }
 
+    /// <summary>
+    /// Reads a fresh account projection so a missing account or changed role cannot restore an obsolete
+    /// dashboard.
+    /// </summary>
+    /// <param name="userId">The validated token subject.</param>
+    /// <param name="tokenRole">The role claimed at sign-in.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The safe account details, or null if the signed identity no longer matches.</returns>
     public async Task<CurrentUserResponse?> GetCurrentUserAsync(long userId, string? tokenRole,
         CancellationToken cancellationToken)
     {

@@ -9,11 +9,20 @@ using static Leave.Api.Tests.EmployeeLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Checks the private balance projection against isolated accounts, years and deliberately damaged data.
+/// </summary>
 public sealed class EmployeeBalanceTests : ApiFixture
 {
+    /// <summary>The authenticated route without a year, also used for validation failures.</summary>
     private const string Path = "/api/employee/balances";
+    /// <summary>The year containing the synthetic reservation.</summary>
     private const string Year = Path + "?year=2027";
 
+    /// <summary>
+    /// Checks that a supplied employee key cannot switch owners, the other year stays intact and role, expiry
+    /// and year validation protect the read.
+    /// </summary>
     [Fact]
     public async Task OnlyTheCurrentEmployeeCanReadTheirOwnYear()
     {
@@ -47,6 +56,10 @@ public sealed class EmployeeBalanceTests : ApiFixture
         await BalanceAssertions.CheckAsync(this);
     }
 
+    /// <summary>
+    /// Removes or alters Annual rows directly and verifies a correlated error leaves the evidence unchanged.
+    /// </summary>
+    /// <param name="missing">True to remove rows, false to introduce an inconsistent remainder.</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

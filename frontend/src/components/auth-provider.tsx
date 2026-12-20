@@ -5,11 +5,16 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { currentUser, login, logout, type CurrentUser } from "@/lib/auth";
 
+/** Distinguishes an unresolved or unavailable check from a confirmed signed-out session. */
 type Session =
   | { status: "checking" }
   | { status: "unavailable"; error: string }
   | { status: "ready"; user: CurrentUser | null; notice?: string };
 
+/**
+ * Shares a display identity, account actions and feedback. A protected API call can expire the
+ * local session without reading the token.
+ */
 type Auth = {
   user: CurrentUser | null;
   notice?: string;
@@ -21,14 +26,20 @@ type Auth = {
   notify: (message: string) => void;
 };
 
+/** A missing provider is a programming error, distinct from a signed-out user. */
 const AuthContext = createContext<Auth | null>(null);
 
+/**
+ * Returns the resolved session and actions.
+ * @throws Error outside the application session provider.
+ */
 export function useAuth() {
   const auth = useContext(AuthContext);
   if (!auth) throw new Error("AuthProvider is required");
   return auth;
 }
 
+/** Maps infrastructure and validation failures to guidance without exposing raw response bodies. */
 function failure(error: unknown) {
   if (!(error instanceof ApiError)) return "Could not reach the service. Check your connection and retry.";
   if (error.status === 403) return "Access denied. Check that you are using the correct site address.";
@@ -36,10 +47,15 @@ function failure(error: unknown) {
   return "The service returned an error. Please try again later.";
 }
 
+/** A previously recognised session has become unusable. This is not a confirmed voluntary sign-out. */
 const expired: Session = {
   status: "ready", user: null, notice: "Your session is no longer valid. Please sign in again.",
 };
 
+/**
+ * Treats only a 401 as absence of a usable session. Other failures must not silently show the
+ * login form.
+ */
 async function readSession(signal?: AbortSignal) {
   try {
     return await currentUser(signal);
@@ -49,12 +65,22 @@ async function readSession(signal?: AbortSignal) {
   }
 }
 
+/**
+ * Restores identity before mounting routes and rechecks signed-in sessions while visible.
+ * Unavailable checks hide protected content and offer a retry.
+ * @remarks Tabs share the host cookie, not React state. Visibility changes and periodic reads
+ * detect account changes, but do not provide instantaneous cross-tab synchronisation.
+ */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "checking" });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState("");
 
+  /**
+   * Clears account feedback and removes protected views when an API call reports lost
+   * authentication.
+   */
   const expireSession = useCallback(() => {
     setToast("");
     setError(null);
@@ -75,6 +101,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (pending || (!checking && !signedIn)) return;
     let controller: AbortController | undefined;
 
+    /**
+     * Supersedes the previous read. Check the signal even after decoding so a late response cannot
+     * replace a newer identity.
+     */
     async function check() {
       controller?.abort();
       controller = new AbortController();
@@ -107,6 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return () => controller?.abort();
     }
 
+    /** Avoids background polling while still rechecking when the tab becomes visible. */
     function checkVisible() {
       if (!document.hidden) void check();
     }
@@ -119,6 +150,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [checking, signedIn, pending]);
 
+  /**
+   * Confirms that the browser sends back a usable cookie for the same account before entering a
+   * dashboard.
+   */
   async function signIn(email: string, password: string) {
     if (pending) return;
     setPending(true);
@@ -142,6 +177,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  /**
+   * Requests deletion and verifies the resulting identity. A failed confirmation must not be
+   * announced as success.
+   */
   async function signOut() {
     if (pending) return;
     setPending(true);
