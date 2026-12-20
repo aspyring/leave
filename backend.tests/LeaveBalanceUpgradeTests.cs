@@ -7,8 +7,17 @@ namespace Leave.Api.Tests;
 
 // Each case starts its own Testcontainer. The application has not started when
 // we create the MVP schema, so the upgrade exercises the real startup path.
+/// <summary>
+/// Verifies the upgrade from a populated request-only schema, including conditions that require human
+/// review.
+/// </summary>
 public sealed class LeaveBalanceUpgradeTests : ApiFixture
 {
+    /// <summary>
+    /// Applies only the first migration and inserts synthetic history covering all statuses. The first duration
+    /// intentionally differs from the current weekday count.
+    /// </summary>
+    /// <returns>A caller-owned context connected to the isolated legacy database.</returns>
     private async Task<AppDbContext> LegacyAsync()
     {
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(ConnectionString).Options);
@@ -30,9 +39,16 @@ public sealed class LeaveBalanceUpgradeTests : ApiFixture
         return db;
     }
 
+    /// <summary>Captures every request column in stable order to detect even incidental history edits.</summary>
+    /// <param name="db">The independent context used to inspect storage.</param>
+    /// <returns>An ordered JSON snapshot for comparison across startup attempts.</returns>
     private static Task<string> HistoryAsync(AppDbContext db) =>
         db.Database.SqlQueryRaw<string>("""SELECT json_agg(r ORDER BY id)::text AS "Value" FROM leave_requests r""").SingleAsync();
 
+    /// <summary>
+    /// Checks saved charges, unchanged credentials and history, then removes one entitlement to test repeated
+    /// initialisation.
+    /// </summary>
     [Fact]
     public async Task UsesStoredDurationsAndOnlyFillsMissingAllocationsAcrossRestarts()
     {
@@ -63,6 +79,12 @@ public sealed class LeaveBalanceUpgradeTests : ApiFixture
         }
     }
 
+    /// <summary>
+    /// Injects unsupported history, excess usage or mismatched totals. Startup must stop without rewriting the
+    /// conflicting records or disclosing private text.
+    /// </summary>
+    /// <param name="scenario">The deliberate inconsistency introduced before host startup.</param>
+    /// <param name="message">The diagnostic fragment identifying the failure category.</param>
     [Theory]
     [InlineData("excess", "exceed")]
     [InlineData("year", "unsupported")]

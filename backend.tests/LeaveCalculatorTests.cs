@@ -3,8 +3,13 @@ using Leave.Api.Leave;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Isolates calendar arithmetic from allocation years, the current date and persistence.</summary>
 public sealed class LeaveCalculatorTests
 {
+    /// <summary>Checks inclusive weekday totals across weekend, complete-week and reversed ranges.</summary>
+    /// <param name="start">The first day number in February 2027.</param>
+    /// <param name="end">The last day number in February 2027.</param>
+    /// <param name="expected">The independently specified result for these bounds.</param>
     [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(1, 5, 5)]
@@ -17,10 +22,12 @@ public sealed class LeaveCalculatorTests
     public void CountsInclusiveWorkingDays(int start, int end, int expected) =>
         Assert.Equal(expected, LeaveCalculator.CountWorkingDays(new(2027, 2, start), new(2027, 2, end)));
 
+    /// <summary>Includes the extra weekday when February ends on a leap Tuesday.</summary>
     [Fact]
     public void CountsLeapTuesday() =>
         Assert.Equal(3, LeaveCalculator.CountWorkingDays(new(2028, 2, 28), new(2028, 3, 1)));
 
+    /// <summary>Checks single-day extremes without advancing outside the representable date range.</summary>
     [Fact]
     public void ExtremeDatesDoNotOverflow()
     {
@@ -28,6 +35,10 @@ public sealed class LeaveCalculatorTests
         Assert.Equal(1, LeaveCalculator.CountWorkingDays(DateOnly.MaxValue, DateOnly.MaxValue));
     }
 
+    /// <summary>Compares candidate ranges with a fixed Friday-to-Sunday period, including shared endpoints.</summary>
+    /// <param name="start">The first day number in February 2027.</param>
+    /// <param name="end">The last day number in February 2027.</param>
+    /// <param name="expected">The independently specified result for these bounds.</param>
     [Theory]
     [InlineData(1, 4, false)]
     [InlineData(1, 5, true)]

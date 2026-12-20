@@ -10,8 +10,14 @@ using Microsoft.Net.Http.Headers;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Tests the public and diagnostic sides of failure handling together.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class SafeErrorTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>
+    /// Looks for matching trace identifiers and useful event categories while excluding synthetic secrets, raw
+    /// input and exception markers from responses and logs.
+    /// </summary>
     [Fact]
     public async Task FailuresAndLogsDoNotDiscloseCredentialMaterial()
     {

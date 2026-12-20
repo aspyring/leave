@@ -10,8 +10,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Varies host configuration to check that assessment exceptions do not become production defaults.
+/// </summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class ProductionTransportTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>Requires startup to fail for missing, malformed or undersized signing material.</summary>
+    /// <param name="key">An intentionally unusable synthetic setting.</param>
     [Theory]
     [InlineData("")]
     [InlineData("not a key")]
@@ -25,6 +31,10 @@ public sealed class ProductionTransportTests(ApiFixture fixture) : IClassFixture
         Assert.Contains("Configure Authentication:SigningKey", failure.Message);
     }
 
+    /// <summary>
+    /// Checks that production skips demo accounts, rejects HTTP and uses Secure cookies over HTTPS despite
+    /// local opt-in.
+    /// </summary>
     [Fact]
     public async Task ProductionDisablesDemoSeedsAndHttpEvenWithLocalOptIn()
     {

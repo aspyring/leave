@@ -6,8 +6,14 @@ using static Leave.Api.Tests.EmployeeLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Checks the privacy boundary of personal history with separate employee identities.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class EmployeeLeaveReadTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>
+    /// Compares list and detail projections, including private rejection text, and requires identical status
+    /// codes for foreign and missing keys.
+    /// </summary>
     [Fact]
     public async Task CollectionAndDetailExposeOnlyOwnedRequests()
     {
@@ -39,6 +45,8 @@ public sealed class EmployeeLeaveReadTests(ApiFixture fixture) : IClassFixture<A
         Assert.Equal(3, (await ReadDatabaseAsync(fixture)).Length);
     }
 
+    /// <summary>Requires an employee on both collection and detail routes.</summary>
+    /// <param name="suffix">An empty suffix selects the collection; a key selects detail.</param>
     [Theory]
     [InlineData("")]
     [InlineData("/1")]

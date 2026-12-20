@@ -13,20 +13,29 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Tests stale reviews and rollback when independent reviewers or employee submissions contend.</summary>
 public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
+    /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource DataSource => fixture.Factory.Services.GetRequiredService<NpgsqlDataSource>();
+    /// <summary>The synthetic request date reserved for these cases.</summary>
     private static readonly DateOnly Date = new(2027, 8, 2);
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public ManagerLeaveConcurrencyTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>Creates a unique reviewer so the saved decision can be attributed to the actual winner.</summary>
+    /// <returns>An independent signed-in client for the caller to dispose.</returns>
     private async Task<HttpClient> SignInSecondManagerAsync()
     {
         using var scope = fixture.Factory.Services.CreateScope();
@@ -43,6 +52,12 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         return await SignInAsync(fixture, account);
     }
 
+    /// <summary>
+    /// Starts both reviews from the same version. Either may win, but the saved identity, reason, timestamp and
+    /// revision must agree with that one response.
+    /// </summary>
+    /// <param name="firstAction">The original reviewer's proposed action.</param>
+    /// <param name="secondAction">The independent reviewer's proposed action.</param>
     [Theory]
     [InlineData("approve", "approve")]
     [InlineData("approve", "reject")]
@@ -71,6 +86,8 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
 
         using var firstResponse = await a;
         using var secondResponse = await b;
+        // Neither client is guaranteed to win here. Derive the expected audit fields from the actual successful
+        // response, not the order in which tasks were started.
         var firstWon = firstResponse.StatusCode == HttpStatusCode.OK;
         var winner = firstWon ? firstResponse : secondResponse;
         var loser = firstWon ? secondResponse : firstResponse;
@@ -90,6 +107,10 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Changes only the version to exercise the post-lock check and the conditional database update separately.
+    /// </summary>
+    /// <param name="blockEmployee">True to delay the read at the owner lock, false to block the update on the request row.</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -126,6 +147,14 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Queues a decision and overlapping submission in a controlled order. Only a prior rejection frees the
+    /// dates.
+    /// </summary>
+    /// <param name="action">The manager action to exercise.</param>
+    /// <param name="decideFirst">Whether the manager queues first.</param>
+    /// <param name="date">The calendar date shared across categories.</param>
+    /// <param name="submissionStatus">The expected outcome given the lock order and decision.</param>
     [Theory]
     [InlineData("approve", true, "2027-08-09", HttpStatusCode.Conflict)]
     [InlineData("reject", true, "2027-08-10", HttpStatusCode.Created)]
@@ -161,6 +190,10 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Keeps one employee blocked through timeout while another proceeds, then verifies the untouched request
+    /// can be decided.
+    /// </summary>
     [Fact]
     public async Task TimeoutLeavesRequestUnchangedWithoutBlockingAnotherEmployee()
     {
@@ -186,6 +219,11 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         await BalanceAssertions.CheckAsync(fixture);
     }
 
+    /// <summary>
+    /// Checks that a trigger which suppresses or fails an update causes a safe server error, not a stale-review
+    /// conflict. Removing the trigger permits a new attempt.
+    /// </summary>
+    /// <param name="suppress">True to suppress an update, false to raise a database error.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

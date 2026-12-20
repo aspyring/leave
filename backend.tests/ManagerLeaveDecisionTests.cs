@@ -8,19 +8,35 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Verifies decision metadata, visibility and terminal-state restrictions through real manager routes.
+/// </summary>
 public sealed class ManagerLeaveDecisionTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
+    /// <summary>The synthetic request date reserved for these cases.</summary>
     private static readonly DateOnly Date = new(2027, 4, 5);
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public ManagerLeaveDecisionTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>
+    /// Compares the receipt with persisted metadata and a fresh owner session, including UTC precision and
+    /// removal from review.
+    /// </summary>
+    /// <param name="account">The synthetic account name without its email domain.</param>
+    /// <param name="action">The manager action to exercise.</param>
+    /// <param name="expected">The expected terminal status.</param>
+    /// <param name="reason">The synthetic explanation or null when absent.</param>
     [Theory]
     [InlineData("employee1", "approve", LeaveStatus.Approved, null)]
     [InlineData("employee2", "reject", LeaveStatus.Rejected, "Équipe indisponible")]
@@ -70,6 +86,8 @@ public sealed class ManagerLeaveDecisionTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
     }
 
+    /// <summary>Rejects absent, blank or null-containing explanations without changing history.</summary>
+    /// <param name="reason">The synthetic explanation or null when absent.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -87,6 +105,10 @@ public sealed class ManagerLeaveDecisionTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
     }
 
+    /// <summary>
+    /// Distinguishes malformed input, stale versions and missing requests without persisting a decision.
+    /// </summary>
+    /// <param name="action">The manager action to exercise.</param>
     [Theory]
     [InlineData("approve")]
     [InlineData("reject")]
@@ -118,6 +140,8 @@ public sealed class ManagerLeaveDecisionTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
     }
 
+    /// <summary>Checks that a matching version cannot reopen a completed or cancelled request.</summary>
+    /// <param name="status">The pre-existing lifecycle state.</param>
     [Theory]
     [InlineData(LeaveStatus.Approved)]
     [InlineData(LeaveStatus.Rejected)]

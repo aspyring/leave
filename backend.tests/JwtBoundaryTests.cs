@@ -9,8 +9,11 @@ using Microsoft.Net.Http.Headers;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Exercises token validation directly so browser cookie expiry cannot mask a server error.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class JwtBoundaryTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>Compares token and cookie expiry and probes the exact instant when acceptance must stop.</summary>
     [Fact]
     public async Task IssuedTokenExpiresAtExactlyOneHourWithoutClockSkew()
     {
@@ -41,6 +44,7 @@ public sealed class JwtBoundaryTests(ApiFixture fixture) : IClassFixture<ApiFixt
         }
     }
 
+    /// <summary>Proves a valid token works as a cookie but not as an alternative authorisation header.</summary>
     [Fact]
     public async Task AuthorizationHeaderCannotSubstituteForCookie()
     {
@@ -55,6 +59,10 @@ public sealed class JwtBoundaryTests(ApiFixture fixture) : IClassFixture<ApiFixt
         Assert.Equal(HttpStatusCode.OK, await CurrentUserWithCookieAsync(client, jwt));
     }
 
+    /// <summary>
+    /// Rejects malformed or untrusted credentials even when delivered through the correct cookie channel.
+    /// </summary>
+    /// <param name="fault">The token property deliberately made invalid.</param>
     [Theory]
     [InlineData("malformed")]
     [InlineData("wrong issuer")]
@@ -91,6 +99,10 @@ public sealed class JwtBoundaryTests(ApiFixture fixture) : IClassFixture<ApiFixt
         Assert.Equal(HttpStatusCode.Unauthorized, await CurrentUserWithCookieAsync(client, token));
     }
 
+    /// <summary>
+    /// Documents the stateless session limit: deleting the browser cookie leaves a copied token valid until
+    /// expiry.
+    /// </summary>
     [Fact]
     public async Task LogoutClearsCookieButDoesNotRevokeACopiedToken()
     {
@@ -106,6 +118,10 @@ public sealed class JwtBoundaryTests(ApiFixture fixture) : IClassFixture<ApiFixt
         Assert.Equal(HttpStatusCode.OK, await CurrentUserWithCookieAsync(withoutCookieJar, jwt));
     }
 
+    /// <summary>Presents an explicit cookie independently of automatic cookie expiry.</summary>
+    /// <param name="client">The client carrying the session under test.</param>
+    /// <param name="token">The synthetic credential under test.</param>
+    /// <returns>The profile endpoint status for that credential.</returns>
     private static async Task<HttpStatusCode> CurrentUserWithCookieAsync(HttpClient client, string token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");

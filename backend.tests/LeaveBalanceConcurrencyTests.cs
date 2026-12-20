@@ -10,10 +10,19 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Recreates contention over an allowance independently of date conflicts and checks both sides of each
+/// transaction.
+/// </summary>
 public sealed class LeaveBalanceConcurrencyTests : ApiFixture
 {
+    /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource Source => Factory.Services.GetRequiredService<NpgsqlDataSource>();
 
+    /// <summary>
+    /// Blocks two fresh hosts on the same employee after deleting one balance. Both must start with the
+    /// original charge accounted for once.
+    /// </summary>
     [Fact]
     public async Task TwoRestartingHostsReconcileOneMissingReservation()
     {
@@ -29,6 +38,8 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         await using var blocker = await Source.OpenConnectionAsync();
         await using var transaction = await blocker.BeginTransactionAsync();
         await LockEmployeeAsync(blocker, transaction);
+        // Creating each client starts its host synchronously. Separate tasks let both reach the database barrier
+        // before either completes.
         var first = Task.Run(() => a.CreateClient());
         var second = Task.Run(() => b.CreateClient());
         await WaitForBlockedWritersAsync(Source, blocker.ProcessID, 2);
@@ -38,6 +49,15 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         await BalanceAssertions.CheckAsync(this);
     }
 
+    /// <summary>
+    /// Queues the second call only after observing the first blocked writer. Releases both and independently
+    /// checks stored consumption.
+    /// </summary>
+    /// <param name="first">Starts the first authenticated operation.</param>
+    /// <param name="second">Starts the competing operation.</param>
+    /// <param name="expectedFirst">The expected status of the first queued call.</param>
+    /// <param name="expectedSecond">The expected status after the first operation completes.</param>
+    /// <returns>A task completing after both responses and the database checks.</returns>
     private async Task RaceAsync(Func<Task<HttpResponseMessage>> first, Func<Task<HttpResponseMessage>> second,
         HttpStatusCode expectedFirst, HttpStatusCode expectedSecond)
     {
@@ -57,6 +77,11 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         await BalanceAssertions.CheckAsync(this);
     }
 
+    /// <summary>
+    /// Spends twenty days first. Only one of two disjoint two-day requests can then succeed, even when the
+    /// balance must be rebuilt.
+    /// </summary>
+    /// <param name="missing">Whether to remove the row while preserving the original consumption.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -80,6 +105,12 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Assert.Equal(2, (await ReadDatabaseAsync(this)).Length);
     }
 
+    /// <summary>
+    /// Exhausts the allowance before racing a refund against another request. Only a refund queued first
+    /// permits the submission.
+    /// </summary>
+    /// <param name="action">The refund route, either rejection or cancellation.</param>
+    /// <param name="restoreFirst">Whether to queue the refund before the new submission.</param>
     [Theory]
     [InlineData("reject", true)]
     [InlineData("reject", false)]
@@ -102,6 +133,12 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Assert.Equal(restoreFirst ? 2 : 1, (await ReadDatabaseAsync(this)).Length);
     }
 
+    /// <summary>
+    /// Forces a balance update failure and checks the request, remaining days and safe diagnostics before
+    /// removing the trigger and trying again.
+    /// </summary>
+    /// <param name="operation">The request mutation that should roll back with the balance.</param>
+    /// <param name="suppress">True to suppress an update, false to raise a database error.</param>
     [Theory]
     [InlineData("submit", false)]
     [InlineData("reject", false)]
@@ -120,6 +157,8 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
             "cancel" => CancelAsync(owner, id, 1),
             _ => DecideAsync(manager, id, "reject", new { reviewedVersion = 1, reason = "Private rejection marker" })
         };
+        // Returning null from a BEFORE trigger suppresses the update without a provider exception. Both this and
+        // an explicit error must abort the entire request transaction.
         await using var install = Source.CreateCommand($"""
             CREATE FUNCTION fail_balance() RETURNS trigger LANGUAGE plpgsql AS $test$
             BEGIN

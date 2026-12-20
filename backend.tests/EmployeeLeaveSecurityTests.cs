@@ -7,20 +7,28 @@ using static Leave.Api.Tests.EmployeeLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Exercises the actual employee endpoints rather than relying on policy probes alone.</summary>
 public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The configured assessment origin used as the positive control.</summary>
     private const string Origin = "http://localhost:3000";
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
+    /// <summary>An otherwise valid payload so invalid security inputs cannot be confused with date failures.</summary>
     private static object ValidSubmission => Submission("2027-07-06", "2027-07-06");
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public EmployeeLeaveSecurityTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>Distinguishes a missing identity from a valid manager who lacks employee access.</summary>
     [Fact]
     public async Task SubmissionRejectsAnonymousAndWrongRole()
     {
@@ -35,6 +43,7 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
         Assert.DoesNotContain(await ReadDatabaseAsync(fixture), request => request.StartDate == new DateOnly(2027, 7, 6));
     }
 
+    /// <summary>Checks malformed and expired credentials on leave routes without persisting a submission.</summary>
     [Fact]
     public async Task ActualRoutesRejectInvalidAndExpiredCookie()
     {
@@ -53,6 +62,9 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
         Assert.DoesNotContain(await ReadDatabaseAsync(fixture), request => request.StartDate == new DateOnly(2027, 7, 6));
     }
 
+    /// <summary>Requires both browser safeguards before an authenticated submission can write.</summary>
+    /// <param name="origin">The simulated browser origin, omitted when null.</param>
+    /// <param name="csrf">The custom header value, omitted when null.</param>
     [Theory]
     [InlineData(null, "1")]
     [InlineData("null", "1")]
@@ -68,6 +80,9 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
         Assert.DoesNotContain(await ReadDatabaseAsync(fixture), request => request.StartDate == new DateOnly(2027, 7, 6));
     }
 
+    /// <summary>Verifies the response permission headers rather than relying on the preflight status.</summary>
+    /// <param name="origin">The simulated browser origin, omitted when null.</param>
+    /// <param name="allowed">Whether credentialed cross-origin access should be granted.</param>
     [Theory]
     [InlineData(Origin, true)]
     [InlineData("http://localhost:3001", false)]
@@ -90,6 +105,11 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
         }
     }
 
+    /// <summary>
+    /// Attempts to supply a server-owned value and checks that neither storage nor diagnostics retain the
+    /// marker.
+    /// </summary>
+    /// <param name="field">The forbidden property added to a valid submission.</param>
     [Theory]
     [InlineData("employeeId")]
     [InlineData("id")]
@@ -119,6 +139,7 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
         Assert.DoesNotContain(fixture.Logs.Messages, line => line.Contains("private-overpost-marker", StringComparison.Ordinal));
     }
 
+    /// <summary>Matches an overlap refusal to its trace without exposing private request or cookie data.</summary>
     [Fact]
     public async Task ConflictErrorCorrelatesWithLogsWithoutLoggingRequestOrToken()
     {
@@ -135,6 +156,10 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
         Assert.Single(await ReadDatabaseAsync(fixture), row => row.StartDate == DateOnly.Parse(date));
     }
 
+    /// <summary>
+    /// Shows that creation rechecks the employee account while personal history can still use the existing
+    /// signed claim.
+    /// </summary>
     [Fact]
     public async Task RoleChangeBlocksCreationWithoutChangingAcceptedReadClaimWindow()
     {

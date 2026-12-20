@@ -4,8 +4,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Tests the browser boundary independently of leave validation.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class BrowserSecurityTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>
+    /// Checks the actual permission headers, since a preflight status alone does not grant browser access.
+    /// </summary>
+    /// <param name="origin">The simulated browser origin, omitted when null.</param>
+    /// <param name="allowed">Whether credentialed cross-origin access should be granted.</param>
     [Theory]
     [InlineData("http://localhost:3000", true)]
     [InlineData("http://localhost:3001", false)]
@@ -35,6 +42,12 @@ public sealed class BrowserSecurityTests(ApiFixture fixture) : IClassFixture<Api
         }
     }
 
+    /// <summary>
+    /// Verifies invalid headers cannot establish or delete a session or increment the protected mutation
+    /// counter.
+    /// </summary>
+    /// <param name="origin">The simulated browser origin, omitted when null.</param>
+    /// <param name="csrf">The custom header value, omitted when null.</param>
     [Theory]
     [InlineData(null, "1")]
     [InlineData("null", "1")]

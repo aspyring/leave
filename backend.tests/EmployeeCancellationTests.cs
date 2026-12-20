@@ -7,19 +7,29 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Checks ownership and the irreversible Pending-to-Cancelled transition through the HTTP API.</summary>
 public sealed class EmployeeCancellationTests : IClassFixture<ApiFixture>, IDisposable
 {
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
+    /// <summary>The synthetic request date reserved for these cases.</summary>
     private static readonly DateOnly Day = new(2027, 6, 1);
 
+    /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public EmployeeCancellationTests(ApiFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>
+    /// Verifies history in a new session, absence from review, null decision fields and immediate reuse of the
+    /// dates.
+    /// </summary>
     [Fact]
     public async Task OwnerRetainsCancelledRecordAndCanReuseDates()
     {
@@ -63,6 +73,7 @@ public sealed class EmployeeCancellationTests : IClassFixture<ApiFixture>, IDisp
         Assert.Null(row.RejectionReason);
     }
 
+    /// <summary>Ensures unauthorised or foreign requests cannot cancel leave or disclose ownership.</summary>
     [Fact]
     public async Task RequiresEmployeeSessionCsrfAndOwnership()
     {
@@ -89,6 +100,7 @@ public sealed class EmployeeCancellationTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
     }
 
+    /// <summary>Rejects malformed revisions without changing the original row.</summary>
     [Fact]
     public async Task OnlyPositiveIntegerReviewedVersionAccepted()
     {
@@ -108,6 +120,9 @@ public sealed class EmployeeCancellationTests : IClassFixture<ApiFixture>, IDisp
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
     }
 
+    /// <summary>Requires both Pending state and the matching revision, not just one condition.</summary>
+    /// <param name="status">The pre-existing lifecycle state.</param>
+    /// <param name="version">The revision presented by the caller.</param>
     [Theory]
     [InlineData(LeaveStatus.Pending, 2)]
     [InlineData(LeaveStatus.Approved, 1)]

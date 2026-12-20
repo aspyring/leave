@@ -4,8 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Leave.Api.Tests;
 
+/// <summary>Checks anonymous health probes and repeated database setup against the container.</summary>
+/// <param name="fixture">The isolated host and database shared by this test class.</param>
 public sealed class InfrastructureTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    /// <summary>Requires a successful health payload without signing in.</summary>
+    /// <param name="path">The API route under test.</param>
     [Theory]
     [InlineData("/api/health")]
     [InlineData("/api/health/database")]
@@ -17,6 +21,7 @@ public sealed class InfrastructureTests(ApiFixture fixture) : IClassFixture<ApiF
         Assert.Contains("\"status\":\"ok\"", await response.Content.ReadAsStringAsync());
     }
 
+    /// <summary>Checks that migration leaves no pending schema steps and seed counts remain stable.</summary>
     [Fact]
     public async Task MigrationsAndSeedAreRepeatable()
     {

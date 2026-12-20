@@ -9,24 +9,42 @@ using static Leave.Api.Tests.EmployeeLeaveTestData;
 
 namespace Leave.Api.Tests;
 
+/// <summary>
+/// Adds year 9999 only in this host so allocation policy does not obscure the last finite date test.
+/// </summary>
 public sealed class FiniteDateFixture : ApiFixture
 {
+    /// <summary>Registers a wider test policy without changing the ordinary host.</summary>
+    /// <param name="services">The test host registrations.</param>
     protected override void ConfigureAllocations(IServiceCollection services) =>
         services.AddSingleton(new LeaveAllocations(2026, 2027, 9999));
 }
 
+/// <summary>Checks date validation, server-owned values and calendar overlap against PostgreSQL.</summary>
 public sealed class EmployeeLeaveSubmissionTests : IClassFixture<FiniteDateFixture>, IDisposable
 {
+    /// <summary>The class fixture that owns the isolated test host and clock.</summary>
     private readonly ApiFixture fixture;
 
+    /// <summary>Adds sub-microsecond ticks to expose discrepancies between response and stored timestamps.</summary>
+    /// <param name="fixture">The isolated host and database shared by this test class.</param>
     public EmployeeLeaveSubmissionTests(FiniteDateFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now.AddTicks(7);
     }
 
+    /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
+    /// <summary>
+    /// Compares creation, detail, history and the stored row against the signed owner and expected initial
+    /// state.
+    /// </summary>
+    /// <param name="type">The allocation code, Annual or Sick.</param>
+    /// <param name="start">The inclusive first calendar date.</param>
+    /// <param name="end">The inclusive last calendar date.</param>
+    /// <param name="days">The independently expected working-day charge.</param>
     [Theory]
     [InlineData("Annual", "2027-02-05", "2027-02-08", 2)]
     [InlineData("Sick", "2027-02-09", "2027-02-09", 1)]
@@ -62,6 +80,9 @@ public sealed class EmployeeLeaveSubmissionTests : IClassFixture<FiniteDateFixtu
         Assert.Null(saved.RejectionReason);
     }
 
+    /// <summary>Checks field-specific errors and stable request identifiers after invalid input.</summary>
+    /// <param name="json">The deliberately incomplete or invalid JSON body.</param>
+    /// <param name="field">The expected validation error key.</param>
     [Theory]
     [InlineData("""{"leaveTypeCode":"Annual","endDate":"2027-03-02"}""", "StartDate")]
     [InlineData("""{"leaveTypeCode":"Annual","startDate":"2027-03-02"}""", "EndDate")]
@@ -88,6 +109,13 @@ public sealed class EmployeeLeaveSubmissionTests : IClassFixture<FiniteDateFixtu
         Assert.Equal(before, (await ReadDatabaseAsync(fixture)).Select(request => request.Id));
     }
 
+    /// <summary>
+    /// Separates calendar overlap from weekday cost: a shared Sunday still blocks another category while the
+    /// first request is active.
+    /// </summary>
+    /// <param name="status">The pre-existing lifecycle state.</param>
+    /// <param name="friday">The day of the month starting the seeded Friday-to-Sunday range.</param>
+    /// <param name="expected">The expected submission status for the seeded state.</param>
     [Theory]
     [InlineData(LeaveStatus.Pending, 12, HttpStatusCode.Conflict)]
     [InlineData(LeaveStatus.Approved, 19, HttpStatusCode.Conflict)]
@@ -106,6 +134,9 @@ public sealed class EmployeeLeaveSubmissionTests : IClassFixture<FiniteDateFixtu
         Assert.Equal(before + (expected == HttpStatusCode.Created ? 1 : 0), (await ReadDatabaseAsync(fixture)).Length);
     }
 
+    /// <summary>
+    /// Rejects the previous Mauritius day even while it is still today in UTC and preserves the UTC audit time.
+    /// </summary>
     [Fact]
     public async Task MauritiusDateChangesBeforeUtcMidnight()
     {
