@@ -3,7 +3,10 @@
 /// <summary>Separates calendar arithmetic from persistence and the current clock (README D43).</summary>
 public static class LeaveCalculator
 {
-    /// <summary>Counts Monday to Friday inclusive, without excluding public holidays.</summary>
+    /// <summary>
+    /// Counts weekdays from <paramref name="start"/> through <paramref name="end"/>, including
+    /// public holidays that fall on weekdays.
+    /// </summary>
     /// <param name="start">The inclusive first calendar date.</param>
     /// <param name="end">The inclusive last calendar date.</param>
     /// <returns>The number of weekdays, or zero for a reversed range or one without weekdays.</returns>

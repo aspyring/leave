@@ -124,6 +124,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         using var initial = await SubmitAsync(owner, Submission("2027-02-01", "2027-03-02"));
         var saved = (await initial.Content.ReadFromJsonAsync<LeaveRequestResponse>())!;
         Assert.Equal(22, saved.DaysTaken);
+        // Start neither call until the race helper has acquired its independent blocker.
         Task<HttpResponseMessage> Restore() => action == "reject"
             ? DecideAsync(reviewer, saved.Id, action, new { reviewedVersion = 1, reason = "Unavailable" })
             : CancelAsync(reviewer, saved.Id, 1);

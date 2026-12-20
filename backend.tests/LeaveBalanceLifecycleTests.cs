@@ -68,6 +68,7 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
             using var excess = await SubmitAsync(employee, Submission("2027-03-01", "2027-03-01", type));
             await AssertProblemAsync(excess, HttpStatusCode.BadRequest);
             Assert.Contains("Requested: 1 day. Available: 0 days.", await excess.Content.ReadAsStringAsync());
+            // Keep the action fixed and vary only the revision to distinguish stale, accepted and repeated attempts.
             Task<HttpResponseMessage> Transition(int version) => action switch
             {
                 "cancel" => CancelAsync(employee, saved.Id, version),
@@ -131,7 +132,7 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
     }
 
     /// <summary>Confirms that a finite date alone cannot extend the ordinary two-year policy.</summary>
-    /// <param name="date">A valid weekday outside the configured allocation years.</param>
+    /// <param name="date">A finite weekday outside the configured allocation years.</param>
     [Theory]
     [InlineData("2028-01-03")]
     [InlineData("9999-12-30")]

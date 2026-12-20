@@ -172,7 +172,13 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         ForReview(id).SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>Restricts manager actions to Approve and Reject. Cancellation belongs to the employee.</summary>
-    internal enum Decision { Approve, Reject }
+    internal enum Decision
+    {
+        /// <summary>Accept the reviewed request without deducting the reserved days again.</summary>
+        Approve,
+        /// <summary>Decline with an explanation and release the original reservation.</summary>
+        Reject
+    }
 
     /// <summary>Separates decision outcomes from their HTTP representations.</summary>
     internal abstract record DecisionResult
@@ -327,8 +333,9 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     /// transaction.
     /// </summary>
     /// <remarks>
-    /// The original version participates in the update predicate. A zero-row update alone does not prove a
-    /// stale review: recheck persisted state without using the modified tracked instance.
+    /// The original <see cref="LeaveRequest.Version"/> participates in the update predicate. A zero-row update
+    /// alone does not prove a stale review: recheck persisted state without using the modified tracked
+    /// instance.
     /// </remarks>
     /// <param name="request">The tracked request with its new outcome already staged.</param>
     /// <param name="reviewedVersion">The version seen when the caller reviewed the request.</param>

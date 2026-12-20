@@ -114,6 +114,8 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveB
             return Challenge();
         }
 
+        // Personal history relies on the signed employee role until token expiry. Unlike writes, it does not
+        // recheck the current account role, but still filters by the signed subject.
         return Ok(await requests.ListOwnAsync(employeeId, cancellationToken));
     }
 

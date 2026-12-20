@@ -9,7 +9,7 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 namespace Leave.Api.Tests;
 
 /// <summary>
-/// Tests manager identity, request integrity and safe diagnostics on the deployed route definitions.
+/// Tests manager identity, request integrity and safe diagnostics on the application routes.
 /// </summary>
 public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisposable
 {

@@ -168,6 +168,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         var id = await SeedAsync(fixture, day, day);
         object input = action == "approve" ? new { reviewedVersion = 1 }
             : new { reviewedVersion = 1, reason = "Unavailable" };
+        // Defer both calls so the same pair of operations can be placed in either order behind the blocker.
         Task<HttpResponseMessage> Decide() => DecideAsync(manager, id, action, input);
         Task<HttpResponseMessage> Submit() => SubmitAsync(employee, Submission(date, date, "Sick"));
 

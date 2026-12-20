@@ -29,6 +29,8 @@ internal static class LeaveBalanceInitialiser
         LeaveAllocations allocations, CancellationToken token)
     {
         var employees = database.Users.Where(user => user.Role == UserRole.Employee).Select(user => user.Id);
+        // Foreign keys guarantee that the account exists, not that it still has the Employee role. Check both
+        // tables before limiting the work list to employees.
         if (await database.LeaveRequests.AnyAsync(r => !employees.Contains(r.EmployeeId), token) ||
             await database.LeaveBalances.AnyAsync(b => !employees.Contains(b.EmployeeId), token))
             throw new InvalidOperationException("A leave record has a non-employee owner.");

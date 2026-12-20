@@ -4,13 +4,31 @@ namespace Leave.Api.Data;
 /// Pending reserves dates and days. Approved retains both. Rejected and Cancelled release both. Only
 /// Pending can change state.
 /// </summary>
-public enum LeaveStatus { Pending, Approved, Rejected, Cancelled }
+public enum LeaveStatus
+{
+    /// <summary>The request awaits review and already reserves dates and days.</summary>
+    Pending,
+    /// <summary>The manager accepted the request. The original charge remains in place.</summary>
+    Approved,
+    /// <summary>The manager declined the request with an explanation. The original charge is released.</summary>
+    Rejected,
+    /// <summary>The owner withdrew the request before a decision. The charge is released without manager metadata.</summary>
+    Cancelled
+}
 
 /// <summary>
 /// The schema recognises Morning and Afternoon for a single date, but submissions currently use FullDay
 /// only.
 /// </summary>
-public enum LeaveDayPart { FullDay, Morning, Afternoon }
+public enum LeaveDayPart
+{
+    /// <summary>The entire working day is charged for each weekday in the range.</summary>
+    FullDay,
+    /// <summary>The schema can represent a morning half-day, but submission does not offer it.</summary>
+    Morning,
+    /// <summary>The schema can represent an afternoon half-day, but submission does not offer it.</summary>
+    Afternoon
+}
 
 /// <summary>
 /// Persists the original leave period and its current outcome. A terminal transition updates this row

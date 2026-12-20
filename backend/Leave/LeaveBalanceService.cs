@@ -97,9 +97,9 @@ public sealed class LeaveBalanceService(AppDbContext database, LeaveAllocations 
     // staging the current transition so that a missing row includes its reservation.
     /// <summary>Reconciles one locked entitlement before the caller changes the request.</summary>
     /// <remarks>
-    /// An open transaction is checked here, but it does not prove the caller acquired the owner lock. A missing
-    /// row is recoverable. Excess consumption or a mismatch is not: preserve the evidence instead of clamping
-    /// or overwriting it.
+    /// Call <see cref="EmployeeLock.LockEmployeeAsync"/> first. An open transaction alone does not prove the
+    /// caller acquired the lock. A missing row can be reconstructed. If consumption exceeds policy or the
+    /// totals disagree, preserve the evidence rather than clamping or overwriting it.
     /// </remarks>
     /// <param name="employeeId">The account identifier of the employee who owns the leave.</param>
     /// <param name="type">The allocation code, Annual or Sick.</param>
@@ -107,6 +107,7 @@ public sealed class LeaveBalanceService(AppDbContext database, LeaveAllocations 
     /// <param name="token">Signals cancellation of the asynchronous database work.</param>
     /// <returns>A tracked row, newly staged from active usage if missing.</returns>
     /// <exception cref="BalanceConflict">Active usage exceeds policy or stored values disagree with history.</exception>
+    /// <exception cref="InvalidOperationException">There is no transaction or the key is unsupported.</exception>
     internal async Task<LeaveBalance> LoadAsync(long employeeId, string type, int year, CancellationToken token)
     {
         if (database.Database.CurrentTransaction is null || !Supports(year))

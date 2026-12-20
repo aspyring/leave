@@ -81,7 +81,7 @@ public sealed class EmployeeLeaveSubmissionTests : IClassFixture<FiniteDateFixtu
     }
 
     /// <summary>Checks field-specific errors and stable request identifiers after invalid input.</summary>
-    /// <param name="json">The deliberately incomplete or invalid JSON body.</param>
+    /// <param name="json">A JSON body that violates the submission contract or business rules.</param>
     /// <param name="field">The expected validation error key.</param>
     [Theory]
     [InlineData("""{"leaveTypeCode":"Annual","endDate":"2027-03-02"}""", "StartDate")]

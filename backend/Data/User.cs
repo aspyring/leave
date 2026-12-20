@@ -1,7 +1,13 @@
 namespace Leave.Api.Data;
 
 /// <summary>An Employee manages personal leave. A Manager reviews the shared queue.</summary>
-public enum UserRole { Employee, Manager }
+public enum UserRole
+{
+    /// <summary>An employee submits and cancels personal leave and reads personal balances.</summary>
+    Employee,
+    /// <summary>A manager reviews the shared Pending queue and may approve or reject requests.</summary>
+    Manager
+}
 
 /// <summary>Stores an account for sign-in and provides a stable row to lock even before the first request.</summary>
 public sealed class User
