@@ -5,12 +5,22 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Leave.Api.Controllers;
 
+/// <summary>
+/// Scopes employee operations to the authenticated subject. No route or body selects another employee.
+/// </summary>
+/// <param name="requests">The shared service that enforces request rules.</param>
+/// <param name="balances">The balance service using the same database context.</param>
+/// <param name="logger">The logger for correlated events without private request content.</param>
 [ApiController]
 [Authorize(Policy = LeavePolicies.Employee)]
 [Route("api/employee/requests")]
 public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveBalanceService balances,
     ILogger<EmployeeLeaveController> logger) : ControllerBase
 {
+    /// <summary>Reads one supported year without creating or repairing balances.</summary>
+    /// <param name="year">The calendar year in which the leave starts.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>Both categories, a year validation problem or an authentication challenge.</returns>
     [HttpGet("/api/employee/balances")]
     public async Task<ActionResult<LeaveBalanceResponse[]>> GetOwnBalances([FromQuery] int year,
         CancellationToken cancellationToken)
@@ -25,6 +35,10 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveB
         return result is null ? Challenge() : Ok(result);
     }
 
+    /// <summary>Submits the validated input without accepting server-controlled fields.</summary>
+    /// <param name="request">The category and inclusive dates accepted by model validation.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>201 with a detail link after commit, 400 for field errors, 409 for overlap or 401 for an invalid employee.</returns>
     [HttpPost]
     public async Task<ActionResult<LeaveRequestResponse>> CreateRequest(CreateLeaveRequest request,
         CancellationToken cancellationToken)
@@ -56,6 +70,11 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveB
         }
     }
 
+    /// <summary>Attempts cancellation on the reviewed version only.</summary>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="input">The version confirmed by the owner.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The saved request, 404 for missing or foreign records, 409 for stale state or 401 for a lost identity.</returns>
     [HttpPost("{id:long}/cancel")]
     public async Task<ActionResult<LeaveRequestResponse>> CancelRequest(long id, CancelLeaveRequest input,
         CancellationToken cancellationToken)
@@ -84,6 +103,9 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveB
         }
     }
 
+    /// <summary>Lists only the signed-in employee's history.</summary>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>All owned snapshots or an authentication challenge.</returns>
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<LeaveRequestResponse>>> ListOwnRequests(CancellationToken cancellationToken)
     {
@@ -95,6 +117,10 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveB
         return Ok(await requests.ListOwnAsync(employeeId, cancellationToken));
     }
 
+    /// <summary>Retrieves one owned history entry, including any decision explanation.</summary>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>An owned snapshot, a non-disclosing 404 or an authentication challenge.</returns>
     [HttpGet("{id:long}")]
     public async Task<ActionResult<LeaveRequestResponse>> GetOwnRequest(long id, CancellationToken cancellationToken)
     {

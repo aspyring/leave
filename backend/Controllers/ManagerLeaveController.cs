@@ -5,11 +5,19 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Leave.Api.Controllers;
 
+/// <summary>
+/// Provides shared review and versioned decisions to managers, not a history of completed requests.
+/// </summary>
+/// <param name="requests">The shared service that enforces request rules.</param>
+/// <param name="logger">The logger for correlated events without private request content.</param>
 [ApiController]
 [Authorize(Policy = LeavePolicies.Manager)]
 [Route("api/manager/requests")]
 public sealed class ManagerLeaveController(LeaveRequestService requests, ILogger<ManagerLeaveController> logger) : ControllerBase
 {
+    /// <summary>Checks the current role before reading across employee boundaries.</summary>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The Pending queue or an authentication challenge.</returns>
     [HttpGet("pending")]
     public async Task<ActionResult<IReadOnlyList<ManagerLeaveRequestResponse>>> ListPending(CancellationToken cancellationToken)
     {
@@ -21,6 +29,10 @@ public sealed class ManagerLeaveController(LeaveRequestService requests, ILogger
         return Ok(await requests.ListPendingAsync(cancellationToken));
     }
 
+    /// <summary>Loads a single actionable request for review.</summary>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>A Pending snapshot, 404 if unavailable or an authentication challenge.</returns>
     [HttpGet("{id:long}")]
     public async Task<ActionResult<ManagerLeaveRequestResponse>> GetRequest(long id, CancellationToken cancellationToken)
     {
@@ -33,20 +45,40 @@ public sealed class ManagerLeaveController(LeaveRequestService requests, ILogger
         return request is null ? Problem(statusCode: StatusCodes.Status404NotFound) : Ok(request);
     }
 
+    /// <summary>Rechecks the account behind the role claim before exposing queue data.</summary>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>True when the subject is still a manager.</returns>
     private async Task<bool> CanReviewAsync(CancellationToken cancellationToken) =>
         JwtAuthentication.TryGetUserId(User, out var managerId)
         && await requests.IsCurrentManagerAsync(managerId, cancellationToken);
 
+    /// <summary>Confirms approval without accepting a reason or manager identifier.</summary>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="input">The reviewed revision and, for rejection, the explanation.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The saved approval or a decision error.</returns>
     [HttpPost("{id:long}/approve")]
     public Task<ActionResult<LeaveRequestResponse>> Approve(long id, ApproveLeaveRequest input,
         CancellationToken cancellationToken) =>
         DecideAsync(id, input.ReviewedVersion!.Value, LeaveRequestService.Decision.Approve, null, cancellationToken);
 
+    /// <summary>Requests rejection with a mandatory employee-facing explanation.</summary>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="input">The reviewed revision and, for rejection, the explanation.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The saved rejection or a decision error.</returns>
     [HttpPost("{id:long}/reject")]
     public Task<ActionResult<LeaveRequestResponse>> Reject(long id, RejectLeaveRequest input,
         CancellationToken cancellationToken) =>
         DecideAsync(id, input.ReviewedVersion!.Value, LeaveRequestService.Decision.Reject, input.Reason, cancellationToken);
 
+    /// <summary>Maps both actions consistently and logs the outcome without the rejection text.</summary>
+    /// <param name="id">The request identifier.</param>
+    /// <param name="reviewedVersion">The version seen when the caller reviewed the request.</param>
+    /// <param name="decision">The action selected by the manager endpoint.</param>
+    /// <param name="reason">The employee-facing explanation required for rejection.</param>
+    /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
+    /// <returns>The committed snapshot, 400 for invalid text, 401 for invalid identity, 404 for absence or 409 for stale review.</returns>
     private async Task<ActionResult<LeaveRequestResponse>> DecideAsync(long id, int reviewedVersion,
         LeaveRequestService.Decision decision, string? reason, CancellationToken cancellationToken)
     {
