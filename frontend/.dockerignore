@@ -1,3 +1,5 @@
+# Install dependencies in the Linux build stage. Host binaries, generated types and local settings must
+# not override the clean build.
 node_modules
 .next
 .env*
