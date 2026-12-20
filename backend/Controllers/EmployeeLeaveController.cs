@@ -1,4 +1,5 @@
 ﻿using Leave.Api.Auth;
+using Leave.Api.Data;
 using Leave.Api.Leave;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,26 @@ namespace Leave.Api.Controllers;
 public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveBalanceService balances,
     ILogger<EmployeeLeaveController> logger) : ControllerBase
 {
+    /// <summary>Returns the complete checked calendar used by the employee request preview.</summary>
+    /// <param name="year">The supported allocation year requested by the employee.</param>
+    /// <param name="cancellationToken">Cancels the reference data read.</param>
+    /// <returns>Dates in ascending order, a year validation problem or an authentication challenge.</returns>
+    [HttpGet("/api/employee/public-holidays")]
+    public async Task<ActionResult<PublicHolidayResponse[]>> GetPublicHolidays([FromQuery] int year,
+        CancellationToken cancellationToken)
+    {
+        if (!JwtAuthentication.TryGetUserId(User, out _)) return Challenge();
+        if (!balances.Supports(year))
+        {
+            ModelState.AddModelError("year", LeaveBalanceService.UnsupportedYear);
+            return ValidationProblem(ModelState);
+        }
+
+        var rows = await requests.ReadHolidaysAsync(year, cancellationToken);
+        return Ok(rows.Select(h => new PublicHolidayResponse(h.HolidayDate, h.Name,
+            h.HolidayDate == PublicHolidaySeed.ProvisionalEid)).ToArray());
+    }
+
     /// <summary>Reads one supported year without creating or repairing balances.</summary>
     /// <param name="year">The calendar year in which the leave starts.</param>
     /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>

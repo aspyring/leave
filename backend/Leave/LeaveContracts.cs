@@ -4,6 +4,12 @@ using Leave.Api.Data;
 
 namespace Leave.Api.Leave;
 
+/// <summary>Describes one calendar date without mixing a provisional annotation into its name.</summary>
+/// <param name="Date">The date in Mauritius, without a time or offset.</param>
+/// <param name="Name">The stored names or explanatory label for an additional holiday.</param>
+/// <param name="Provisional">Whether the official date still awaits confirmation.</param>
+public sealed record PublicHolidayResponse(DateOnly Date, string Name, bool Provisional);
+
 /// <summary>Reports a reconciled entitlement for one category in the requested year.</summary>
 /// <param name="LeaveTypeCode">The category code that selects the yearly allowance.</param>
 /// <param name="CalendarYear">The year of the leave dates.</param>
