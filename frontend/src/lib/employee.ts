@@ -1,3 +1,4 @@
+import { readHolidays } from "@/lib/working-days";
 import { apiRequest } from "@/lib/api";
 import { readBalances } from "@/lib/balances";
 
@@ -5,6 +6,12 @@ import { readRequest, type LeaveInput, type LeaveRequest } from "@/lib/leave";
 
 /** The API derives ownership from the session rather than a client-supplied employee key. */
 const path = "/api/employee/requests";
+
+/** Reads a full year so changing days or leave type does not require another holiday request. */
+export async function getHolidays(year: number, signal: AbortSignal) {
+  const response = await apiRequest(`/api/employee/public-holidays?year=${year}`, { method: "GET", signal });
+  return readHolidays(await response.json(), year);
+}
 
 /** Loads and validates the complete entitlement pair for the selected year. */
 export async function getBalances(year: number, signal: AbortSignal) {

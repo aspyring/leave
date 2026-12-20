@@ -22,16 +22,47 @@ function isCalendarDate(value: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
 
+/** A published name and its display qualifier, keyed by a Mauritius date rather than an instant. */
+export type HolidayCalendar = ReadonlyMap<string, { name: string; provisional: boolean }>;
+
 /**
- * Previews the inclusive weekday charge without subtracting public holidays. The API rechecks
- * dates, overlaps and balances under lock.
+ * Rejects empty, out-of-year, duplicate or unordered entries before displaying any of them.
+ * The API checks completeness against the reviewed reference; the browser has no copy of it.
+ * @param rows - Untrusted annual response.
+ * @param year - The year requested by this form.
+ * @returns The validated calendar in chronological order.
+ * @throws Error when the response cannot safely be used for a preview.
+ */
+export function readHolidays(rows: unknown, year: number): HolidayCalendar {
+  if (!Array.isArray(rows) || !rows.length) throw new Error("Missing holiday calendar");
+  const calendar = new Map<string, { name: string; provisional: boolean }>();
+  let previous = "";
+  for (const row of rows) {
+    if (typeof row?.date !== "string" || !isCalendarDate(row.date) || Number(row.date.slice(0, 4)) !== year ||
+        row.date <= previous || typeof row.name !== "string" || !row.name.trim() ||
+        typeof row.provisional !== "boolean") throw new Error("Invalid holiday calendar");
+    calendar.set(row.date, { name: row.name, provisional: row.provisional });
+    previous = row.date;
+  }
+  return calendar;
+}
+
+/** Uses UTC calendar arithmetic so the browser's local time zone cannot shift a date. */
+export function isWeekend(date: Date) {
+  const weekday = date.getUTCDay();
+  return weekday === 0 || weekday === 6;
+}
+
+/**
+ * Previews the inclusive charge only with a calendar. The API rechecks dates, overlaps and
+ * balances under lock.
  * @param start - First date in YYYY-MM-DD form.
  * @param end - Last date in the same year.
+ * @param holidays - Dates for the selected year, or undefined while unavailable.
  * @param today - Mauritius business date for the past-date check.
- * @returns Field errors and either null for invalid bounds, zero for a weekend-only range or the
- * estimated charge.
+ * @returns Field errors and a nullable estimate. Zero means a verified non-working range.
  */
-export function assessDates(start: string, end: string, today = todayInMauritius()) {
+export function assessDates(start: string, end: string, holidays: HolidayCalendar | undefined, today = todayInMauritius()) {
   const errors: { startDate?: string; endDate?: string } = {};
   if (!isCalendarDate(start)) errors.startDate = "Enter a valid start date.";
   else if (start >= "9999-12-31") errors.startDate = "Choose an earlier start date.";
@@ -49,9 +80,9 @@ export function assessDates(start: string, end: string, today = todayInMauritius
   const last = Date.parse(end);
   let days = 0;
   for (const date = new Date(start); date.getTime() <= last; date.setUTCDate(date.getUTCDate() + 1)) {
-    const weekday = date.getUTCDay();
-    if (weekday !== 0 && weekday !== 6) days++;
+    if (!isWeekend(date) && !holidays?.has(date.toISOString().slice(0, 10))) days++;
   }
-  if (!days) errors.endDate = "No working days selected. Include at least one weekday.";
-  return { errors, days };
+  // A weekend-only period is invalid even offline. Never expose a weekday-only fallback charge.
+  if (!days) errors.endDate = "No working days selected. Include at least one working day.";
+  return { errors, days: holidays ? days : null };
 }
