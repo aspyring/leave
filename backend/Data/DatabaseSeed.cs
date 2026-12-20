@@ -23,11 +23,12 @@ internal static class DatabaseSeed
         ("manager@example.test", "Demo Manager", UserRole.Manager)
     ];
 
-    /// <summary>Saves missing categories and optional demo accounts without resetting existing records.</summary>
+    /// <summary>Saves missing holidays, categories and optional demo accounts without resetting existing records.</summary>
     /// <param name="database">The scoped context shared by the operation.</param>
     /// <param name="demoPassword">The local seed secret, or null or empty to skip demo users.</param>
     public static void Seed(AppDbContext database, string? demoPassword)
     {
+        PublicHolidaySeed.AddMissing(database);
         var typeCodes = LeaveTypes.Select(type => type.Code).ToArray();
         var existingCodes = database.LeaveTypes
             .Where(type => typeCodes.Contains(type.Code))
