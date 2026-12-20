@@ -36,7 +36,25 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         internal sealed record MissingEmployee : CreationResult;
     }
 
-    /// <summary>Validates a full-day submission under the employee lock and reserves the calculated weekdays.</summary>
+    /// <summary>Reads and verifies the shared reference data in a single statement before using any date.</summary>
+    /// <param name="year">An already validated allocation year.</param>
+    /// <param name="token">Cancels the database read.</param>
+    /// <returns>The requested calendar in date order, from the same snapshot that passed validation.</returns>
+    /// <exception cref="HolidayConflict">The calendar is incomplete, altered or contains an unexpected date.</exception>
+    internal async Task<PublicHoliday[]> ReadHolidaysAsync(int year, CancellationToken token)
+    {
+        // All 31 rows are small enough to check together. A range-only query cannot distinguish
+        // an ordinary working day from a missing holiday. The primary key guarantees unique dates.
+        var rows = await database.PublicHolidays.AsNoTracking().OrderBy(h => h.HolidayDate).ToArrayAsync(token);
+        var expected = PublicHolidaySeed.Calendar;
+        if (rows.Length != expected.Count ||
+            rows.Any(h => !expected.TryGetValue(h.HolidayDate, out var name) || h.Name != name))
+            throw new HolidayConflict();
+
+        return rows.Where(h => h.HolidayDate.Year == year).ToArray();
+    }
+
+    /// <summary>Validates a full-day submission under the employee lock and reserves only working days.</summary>
     /// <remarks>
     /// Determine today after any lock wait. Check date validity before counting days, then check inclusive
     /// overlap before availability. The server supplies all lifecycle fields.
@@ -87,7 +105,12 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new CreationResult.Invalid("endDate", "Start and end dates must be in the same calendar year.");
         }
 
-        var workingDays = LeaveCalculator.CountWorkingDays(start, end, []);
+        // Reject unsupported years before zero-day and overlap checks: there is no calendar to use.
+        if (!balances.Supports(start.Year))
+            return new CreationResult.Invalid("startDate", LeaveBalanceService.UnsupportedYear);
+
+        var holidays = await ReadHolidaysAsync(start.Year, cancellationToken);
+        var workingDays = LeaveCalculator.CountWorkingDays(start, end, holidays.Select(h => h.HolidayDate));
         if (workingDays == 0)
         {
             return new CreationResult.Invalid("endDate", "Select a range containing at least one working day.");
@@ -102,9 +125,6 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             return new CreationResult.Overlap();
         }
 
-        // the system supports years 2026, 2027 only so we only need to seed public holidays for these two years, alternative would be to have a public holiday api
-        if (!balances.Supports(start.Year))
-            return new CreationResult.Invalid("startDate", LeaveBalanceService.UnsupportedYear);
         var failure = await balances.ReserveAsync(employeeId, leaveTypeCode, start.Year, workingDays, cancellationToken);
         if (failure is not null)
             return new CreationResult.Invalid("leaveTypeCode", failure);

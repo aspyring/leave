@@ -90,7 +90,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Clock.Now = Now;
         using var a = await SignInAsync(this, "employee1");
         using var b = await SignInAsync(this, "employee1");
-        using var initial = await SubmitAsync(a, Submission("2027-04-05", "2027-04-30"));
+        using var initial = await SubmitAsync(a, Submission("2027-04-02", "2027-04-30"));
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
         if (missing)
         {
@@ -121,7 +121,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Clock.Now = Now;
         using var owner = await SignInAsync(this, "employee1");
         using var reviewer = await SignInAsync(this, action == "reject" ? "manager" : "employee1");
-        using var initial = await SubmitAsync(owner, Submission("2027-02-01", "2027-03-02"));
+        using var initial = await SubmitAsync(owner, Submission("2027-02-01", "2027-03-03"));
         var saved = (await initial.Content.ReadFromJsonAsync<LeaveRequestResponse>())!;
         Assert.Equal(22, saved.DaysTaken);
         // Start neither call until the race helper has acquired its independent blocker.

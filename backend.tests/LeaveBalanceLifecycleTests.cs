@@ -50,8 +50,8 @@ public sealed class LeaveBalanceLifecycleTests : ApiFixture
     /// <param name="end">The inclusive last calendar date.</param>
     /// <param name="days">The independently expected working-day charge.</param>
     [Theory]
-    [InlineData("Annual", "2027-02-02", 22)]
-    [InlineData("Sick", "2027-01-22", 15)]
+    [InlineData("Annual", "2027-02-04", 22)]
+    [InlineData("Sick", "2027-01-25", 15)]
     public async Task ExactBalanceAndTerminalTransitions(string type, string end, int days)
     {
         Clock.Now = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
