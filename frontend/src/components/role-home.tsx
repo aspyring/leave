@@ -26,10 +26,10 @@ export function RoleHome({ role, children }: { role: Role; children: React.React
   if (role !== user.role) redirect(homeFor(user.role));
 
   return (
-    <div key={user.id} data-dashboard="" className="space-y-5 wrap-anywhere">
+    <div key={user.id} data-dashboard="" className="mx-auto max-w-5xl space-y-5 wrap-anywhere">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-sm text-teal-800">{role} home</h1>
+          <h1 className="text-sm font-semibold text-primary">{role} home</h1>
           <p className="font-medium">{user.displayName}</p>
           <p className="text-sm text-muted-foreground">{user.email}</p>
         </div>

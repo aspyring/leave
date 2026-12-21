@@ -227,7 +227,7 @@ export function LeaveForm({ year, back, submitted }: {
               setType(event.currentTarget.value);
               setErrors({ ...errors, leaveTypeCode: undefined });
             }}
-            className="h-11 w-full rounded-lg border border-neutral-500 bg-background px-3 focus-visible:outline-2 focus-visible:outline-teal-800 aria-invalid:border-destructive">
+            className="h-11 w-full rounded-lg border border-input bg-background px-3 aria-invalid:border-destructive">
             <option value="">Select a leave type</option>
             <option>Annual</option>
             <option>Sick</option>
@@ -239,7 +239,7 @@ export function LeaveForm({ year, back, submitted }: {
           <div className="flex gap-6">
             {["Full day", "Half day"].map((label, index) => (
               <label key={label} className="flex min-h-9 items-center gap-2">
-                <input type="radio" name="duration" className="size-4 accent-teal-900"
+                <input type="radio" name="duration" className="size-4"
                   checked={half === (index === 1)} onChange={() => switchMode(index === 1)} />{label}
               </label>
             ))}
@@ -254,7 +254,7 @@ export function LeaveForm({ year, back, submitted }: {
             <div className="flex flex-wrap gap-x-6 gap-y-1">
               {(["Morning", "Afternoon"] as const).map(part => (
                 <label key={part} className="flex min-h-9 items-center gap-2">
-                  <input type="radio" name="period" className="size-4 accent-teal-900" required
+                  <input type="radio" name="period" className="size-4" required
                     data-invalid={!!errors.dayPart} aria-describedby={errors.dayPart ? "period-error" : undefined}
                     disabled={!startDate || !!dateError || conflicts(booked, part)} checked={period === part}
                     onChange={() => { setPeriod(part); setErrors({}); }} />
@@ -305,7 +305,7 @@ export function LeaveForm({ year, back, submitted }: {
         <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={back}>
           <ArrowLeft aria-hidden /> My requests
         </Button>
-        <Button type="submit" disabled={saving || uncertain || pending} className="h-11 bg-teal-900 px-5 hover:bg-teal-950">
+        <Button type="submit" disabled={saving || uncertain || pending} className="h-11 px-5">
           {saving ? <><LoaderCircle aria-hidden className="motion-safe:animate-spin" /> Submitting…</> : "Submit request"}
         </Button>
       </div>

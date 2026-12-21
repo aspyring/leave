@@ -3,10 +3,10 @@ import type { HistoricalRequest, PendingRequest } from "@/lib/manager";
 
 /** Pairs each state with a colour while retaining a visible text label. */
 const statusStyles = {
-  Pending: "bg-amber-100 text-amber-950",
-  Approved: "bg-emerald-100 text-emerald-900",
-  Rejected: "bg-rose-100 text-rose-900",
-  Cancelled: "bg-slate-100 text-slate-800",
+  Pending: "bg-muted text-warning",
+  Approved: "bg-muted text-positive",
+  Rejected: "bg-muted text-destructive",
+  Cancelled: "bg-muted text-muted-foreground",
 };
 
 /** Display UTC audit instants in Mauritius time regardless of the device time zone. */

@@ -38,7 +38,7 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
           {modifiers.booked ? "×" : modifiers.am ? "AM" : "PM"}
         </small>
       )}
-      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold rounded-sm bg-amber-50 text-amber-900">
+      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold rounded-sm bg-muted text-warning">
         ◆{modifiers.provisional && "*"}
       </small>}
     </CalendarDayButton>
@@ -84,7 +84,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
       }}>
         <PopoverTrigger render={<Button id="dates" type="button" variant="outline"
           aria-labelledby="dates-label dates-value" aria-invalid={!!error} aria-describedby={error ? "dates-error" : undefined}
-          className="h-auto min-h-11 w-full justify-start border-neutral-500 px-3 text-left font-normal whitespace-normal" />}>
+          className="h-auto min-h-11 w-full justify-start border-input px-3 text-left font-normal whitespace-normal" />}>
           <CalendarDays aria-hidden /><span id="dates-value">{summary}</span>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Choose leave dates" initialFocus={false}
@@ -118,9 +118,9 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
             className="w-full p-0 [--cell-size:min(2.35rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
             classNames={{
               week: "mt-1 flex w-full",
-              disabled: "text-slate-600 [&_button:disabled]:opacity-100 [&_button]:line-through",
-              today: "rounded-md ring-1 ring-teal-700",
-              range_middle: "rounded-none [&_button]:bg-teal-100 [&_button]:text-teal-950",
+              disabled: "text-muted-foreground [&_button:disabled]:opacity-100 [&_button]:line-through",
+              today: "rounded-md ring-1 ring-primary",
+              range_middle: "rounded-none [&_button]:bg-accent [&_button]:text-primary",
             }}
             components={{ DayButton: MarkedDay }}
             modifiers={{
@@ -131,7 +131,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
               holiday: date => !!holiday(date),
               provisional: date => !!holiday(date)?.provisional,
             }}
-            modifiersClassNames={{ weekend: "bg-slate-100 underline decoration-dotted", holiday: "bg-amber-50" }}
+            modifiersClassNames={{ weekend: "bg-muted underline decoration-dotted", holiday: "bg-muted" }}
             labels={{ labelDayButton: (date, flags, options, lib) => {
               const entry = holiday(date);
               return [labelDayButton(date, flags, options, lib), flags.weekend && "weekend", entry?.name,
@@ -140,7 +140,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
             } }}
           />
           <div className="space-y-1 border-t pt-2 text-xs leading-5">
-            <p><span className="font-medium text-amber-900">◆ Holiday</span> · * Provisional · <u className="decoration-dotted">Weekend</u></p>
+            <p><span className="font-medium text-warning">◆ Holiday</span> · * Provisional · <u className="decoration-dotted">Weekend</u></p>
             <p>{requests ? "AM / PM = period booked · × = fully booked" : "Bookings unknown. The server will check."}</p>
             {calendar?.rows ? <ul aria-label="Holidays this month">
               {!holidays.length && <li>No public holidays this month.</li>}

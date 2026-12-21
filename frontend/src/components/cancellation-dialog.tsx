@@ -51,7 +51,7 @@ export function CancellationDialog({ request, finish }: {
   return (
     <AlertDialog onOpenChange={(_, event) => { if (saving) event.cancel(); }}>
       <AlertDialogTrigger disabled={pending} render={
-        <Button variant="destructive" className="h-11 px-5 text-rose-900" />
+        <Button variant="destructive" className="h-11 px-5 text-destructive" />
       }>
         <X aria-hidden /> Cancel request
       </AlertDialogTrigger>
@@ -69,7 +69,7 @@ export function CancellationDialog({ request, finish }: {
         <AlertDialogFooter>
           <AlertDialogCancel ref={keep} disabled={saving} className="h-10">Keep request</AlertDialogCancel>
           <AlertDialogAction onClick={confirm} disabled={saving || pending}
-            className="h-10 bg-destructive text-white hover:bg-destructive/90">
+            className="h-10 bg-destructive text-danger-foreground hover:bg-danger-hover">
             {saving && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}
             Confirm cancellation
           </AlertDialogAction>

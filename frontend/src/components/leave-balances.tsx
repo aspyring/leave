@@ -59,9 +59,9 @@ function BalanceSnapshot({ year, type, days, retry }: Props & { retry: () => voi
     <section aria-label={`Leave balances for ${year}`} className="space-y-2 text-sm">
       <div className={selected ? "" : "grid gap-3 sm:grid-cols-2"}>
         {(selected ? [selected] : rows).map(row => (
-          <div key={row.leaveTypeCode} className="space-y-1 rounded-xl border bg-teal-50/40 p-4">
+          <div key={row.leaveTypeCode} className="space-y-1 rounded-xl border bg-card p-4">
             <p className="font-medium">{row.leaveTypeCode} leave · {year}</p>
-            <p className="text-lg font-semibold tabular-nums text-teal-950">{duration(row.remainingDays)} available</p>
+            <p className="text-lg font-semibold tabular-nums text-primary">{duration(row.remainingDays)} available</p>
             <p className="text-muted-foreground">{duration(row.allocatedDays)} allocated</p>
           </div>
         ))}

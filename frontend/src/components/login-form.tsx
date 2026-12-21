@@ -44,7 +44,7 @@ export function LoginForm() {
   }
 
   return (
-    <>
+    <div className="panel mx-auto max-w-md sm:mt-[10vh] sm:p-8">
       <h1 className="text-3xl font-semibold tracking-tight">Sign in</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         {notice ?? "Use your work email and password to continue."}
@@ -57,7 +57,7 @@ export function LoginForm() {
             placeholder="you@example.com" required readOnly={pending}
             aria-invalid={!!errors.email} aria-describedby={errors.email ? "email-error" : undefined}
             onChange={() => setErrors({ ...errors, email: undefined })}
-            className="h-11 border-neutral-500 px-3"
+            className="h-11 border-input px-3"
           />
           {errors.email && <p id="email-error" role="alert" className="text-sm text-destructive">{errors.email}</p>}
         </div>
@@ -69,7 +69,7 @@ export function LoginForm() {
               autoComplete="current-password" required readOnly={pending}
               aria-invalid={!!errors.password} aria-describedby={errors.password ? "password-error" : undefined}
               onChange={() => setErrors({ ...errors, password: undefined })}
-              className="h-11 border-neutral-500 pr-12 pl-3"
+              className="h-11 border-input pr-12 pl-3"
             />
             <Button
               type="button" variant="ghost" size="icon" disabled={pending}
@@ -83,10 +83,10 @@ export function LoginForm() {
           {errors.password && <p id="password-error" role="alert" className="text-sm text-destructive">{errors.password}</p>}
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" disabled={pending} className="mt-2 h-11 w-full gap-2 bg-teal-900 hover:bg-teal-950">
+        <Button type="submit" disabled={pending} className="mt-2 h-11 w-full gap-2">
           {pending ? <>Signing in… <LoaderCircle className="motion-safe:animate-spin" aria-hidden /></> : <>Sign in <ArrowRight aria-hidden /></>}
         </Button>
       </form>
-    </>
+    </div>
   );
 }

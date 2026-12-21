@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   if (session.status === "checking") return <p role="status">Checking your session…</p>;
   if (session.status === "unavailable") {
     return (
-      <div className="max-w-sm space-y-4 text-center">
+      <div className="mx-auto max-w-sm space-y-4 text-center">
         <p role="alert">Could not verify your session. {session.error}</p>
         <Button onClick={() => setSession({ status: "checking" })}>Retry</Button>
       </div>
@@ -219,7 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext value={{ user: session.user, notice: session.notice, pending, error, signIn, signOut, expireSession, notify: setToast }}>
-      <div role="status" className="fixed top-4 z-10 rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
+      <div role="status" className="fixed top-3 right-4 z-40 max-w-[min(26rem,90vw)] rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
         {toast}
       </div>
       {children}
