@@ -10,8 +10,8 @@ import { ApiError } from "@/lib/api";
 import { getPending, listHistory, listPending, type HistoricalRequest, type PendingRequest } from "@/lib/manager";
 
 /**
- * Displays a successfully loaded queue, including an empty state. Opening a row passes its key
- * rather than treating the list as a current review.
+ * Shares rows between the queue and history. Each button has its own grid, so the desktop
+ * status column reserves the same space for every outcome to keep leave details aligned.
  */
 function RequestList({ rows, open }: { rows: (PendingRequest | HistoricalRequest)[]; open: (id: number) => void }) {
   if (!rows.length) return (
@@ -27,8 +27,8 @@ function RequestList({ rows, open }: { rows: (PendingRequest | HistoricalRequest
       {rows.map(row => (
         <li key={row.id}>
           <button type="button" onClick={() => open(row.id)}
-            className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 rounded-xl p-4 text-left hover:bg-teal-50 md:grid-cols-[1fr_14rem_8rem_auto_auto]">
-            <span className="grid gap-1">
+            className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 rounded-xl p-4 text-left hover:bg-teal-50 md:grid-cols-[minmax(0,1fr)_14rem_8rem_5.5rem_1rem]">
+            <span className="grid gap-1 wrap-anywhere">
               <span className="font-medium">{row.employeeDisplayName}</span>
               <span className="text-sm text-muted-foreground">Employee ID {row.employeeId}</span>
             </span>
@@ -37,7 +37,7 @@ function RequestList({ rows, open }: { rows: (PendingRequest | HistoricalRequest
               <Dates {...row} />
             </span>
             <span className="text-sm text-muted-foreground">{duration(row.daysTaken)}</span>
-            <span className="col-start-2 row-start-1 justify-self-end md:col-auto md:row-auto"><Status {...row} /></span>
+            <span className="col-start-2 row-start-1 justify-self-end md:col-auto md:row-auto md:justify-self-start"><Status {...row} /></span>
             <span className="flex items-center justify-self-end text-sm font-medium text-teal-900">
               <span className="md:sr-only">{row.status === "Pending" ? "Review" : "View details"}</span><ChevronRight aria-hidden className="size-4" />
             </span>
