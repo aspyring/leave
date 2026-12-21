@@ -1,4 +1,4 @@
-import type { LeaveDetails, LeaveRequest } from "@/lib/leave";
+import { periodLabels, type LeaveDetails, type LeaveRequest } from "@/lib/leave";
 import type { PendingRequest } from "@/lib/manager";
 
 /** Pairs each state with a colour while retaining a visible text label. */
@@ -16,13 +16,14 @@ const timestamp = new Intl.DateTimeFormat("en-GB", {
 
 /**
  * Shows calendar dates verbatim to avoid shifting them across midnight. A single date is shown
- * once.
+ * once, alongside the saved period.
  */
-export function Dates({ startDate, endDate }: LeaveDetails) {
+export function Dates({ startDate, endDate, dayPart }: LeaveDetails) {
   return (
     <span className="text-sm tabular-nums">
       <time>{startDate}</time>
       {startDate !== endDate && <> to <time>{endDate}</time></>}
+      <span className="block font-medium">{periodLabels[dayPart]}</span>
     </span>
   );
 }
