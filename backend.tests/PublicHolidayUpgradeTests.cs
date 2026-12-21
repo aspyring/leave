@@ -22,6 +22,37 @@ public sealed class PublicHolidayUpgradeTests : ApiFixture
         """).SingleAsync();
 
     /// <summary>
+    /// Simulates a saved charge predating a calendar correction. The date is now a holiday, but
+    /// reconstruction and cancellation must still use the original half alongside a full day.
+    /// </summary>
+    [Fact]
+    public async Task HistoricalHalfSurvivesReconstructionAndRefund()
+    {
+        Clock.Now = Now;
+        using var employee = await SignInAsync(this, "employee1");
+        using var full = await SubmitAsync(employee, Submission("2027-03-11", "2027-03-11"));
+        full.EnsureSuccessStatusCode();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(ConnectionString).Options);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO leave_requests (employee_id, leave_type_code, start_date, end_date, day_part,
+                days_taken, status, created_at, updated_at)
+            SELECT employee_id, 'Annual', '2027-03-10', '2027-03-10', 'Morning', 0.5, 'Pending', now(), now()
+            FROM leave_requests;
+            DELETE FROM leave_balances WHERE employee_id IN (SELECT employee_id FROM leave_requests)
+                AND calendar_year = 2027 AND leave_type_code = 'Annual';
+            """);
+        await using var restart = Factory.WithWebHostBuilder(_ => { });
+        using var client = restart.CreateClient();
+        var half = Assert.Single(await ReadDatabaseAsync(this), r => r.DayPart == LeaveDayPart.Morning);
+        Assert.Equal(0.5m, half.DaysTaken);
+        await BalanceAssertions.CheckAsync(this);
+        using var cancelled = await CancelAsync(employee, half.Id, 1);
+        cancelled.EnsureSuccessStatusCode();
+        Assert.Equal(LeaveStatus.Cancelled, (await ReadRequestAsync(this, half.Id)).Status);
+        await BalanceAssertions.CheckAsync(this);
+    }
+
+    /// <summary>
     /// Each Pending period originally cost three weekdays, not the two a new request would cost.
     /// Rebuild a missing balance and restore both reservations through different API transitions.
     /// </summary>
