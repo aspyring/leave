@@ -97,6 +97,12 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<NotificationFix
         var saved = await ReadRequestAsync(fixture, id);
         Assert.Equal(approved ? LeaveStatus.Approved : LeaveStatus.Rejected, saved.Status);
         Assert.Equal(firstWon ? firstId : secondId, saved.DecidedById);
+        // The losing reviewer must see the winner's decision, never a second outcome.
+        var observer = firstWon ? second : first;
+        var history = await observer.GetFromJsonAsync<ManagerDecisionResponse[]>($"{Requests}/history");
+        var entry = Assert.Single(history!, row => row.Request.Id == id);
+        Assert.Equal(saved.DecidedById, entry.Request.DecidedById);
+        Assert.Equal(saved.RejectionReason, entry.Request.RejectionReason);
         Assert.Equal(approved ? null : firstWon ? "First reason" : "Second reason", saved.RejectionReason);
         Assert.Equal(Now.AddMinutes(10).UtcDateTime, saved.DecidedAt);
         Assert.Equal(saved.DecidedAt, saved.UpdatedAt);

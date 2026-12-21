@@ -61,9 +61,10 @@ public sealed class ManagerLeaveReadTests(ApiFixture fixture) : IClassFixture<Ap
         Assert.Equivalent(before, await ReadDatabaseAsync(fixture), strict: true);
     }
 
-    /// <summary>Distinguishes anonymous and wrong-role responses for both review routes.</summary>
-    /// <param name="path">The queue or detail route suffix.</param>
+    /// <summary>Distinguishes anonymous and wrong-role responses for manager reads.</summary>
+    /// <param name="path">The queue, history or detail route suffix.</param>
     [Theory]
+    [InlineData("history")]
     [InlineData("pending")]
     [InlineData("1")]
     public async Task OnlyManagersCanRead(string path)
