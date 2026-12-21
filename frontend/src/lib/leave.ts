@@ -1,3 +1,5 @@
+import { isCalendarDate } from "./working-days.ts";
+
 /** A whole range or one logical half of a single working date. */
 export type DayPart = "FullDay" | "Morning" | "Afternoon";
 
@@ -32,8 +34,8 @@ export type LeaveRequest = LeaveDetails & {
 };
 
 /**
- * Checks the common response shape, including the stored period and charge. This is not
- * calendar validation or a check of business eligibility.
+ * Checks the common response shape, including the stored period and charge. Check only storage
+ * invariants, not present-day eligibility or the current allocation window.
  * @throws Error for unsupported or malformed display data.
  */
 export function checkDetails(data: LeaveDetails) {
@@ -46,7 +48,8 @@ export function checkDetails(data: LeaveDetails) {
         : (data.dayPart !== "Morning" && data.dayPart !== "Afternoon") ||
           data.startDate !== data.endDate || data.daysTaken !== 0.5) ||
       !Number.isInteger(data.version) || data.version <= 0 ||
-      ![data.startDate, data.endDate].every(date => /^\d{4}-\d{2}-\d{2}$/.test(date)) ||
+      !isCalendarDate(data.startDate) || !isCalendarDate(data.endDate) ||
+      data.startDate > data.endDate || data.startDate.slice(0, 4) !== data.endDate.slice(0, 4) ||
       !Number.isFinite(Date.parse(data.createdAt)) ||
       !Number.isFinite(Date.parse(data.updatedAt))) {
     throw new Error("Unexpected leave details");
@@ -59,9 +62,14 @@ export function checkDetails(data: LeaveDetails) {
  */
 export function readRequest(data: LeaveRequest) {
   checkDetails(data);
-  if ((data.decidedAt !== null && !Number.isFinite(Date.parse(data.decidedAt))) ||
-      (data.decidedById !== null && !Number.isSafeInteger(data.decidedById)) ||
-      (data.rejectionReason !== null && typeof data.rejectionReason !== "string")) {
+  const decided = data.status === "Approved" || data.status === "Rejected";
+  const validDecision = decided
+    ? Number.isSafeInteger(data.decidedById) && typeof data.decidedAt === "string" && Number.isFinite(Date.parse(data.decidedAt))
+    : data.decidedById === null && data.decidedAt === null;
+  const validReason = data.status === "Rejected"
+    ? typeof data.rejectionReason === "string" && !!data.rejectionReason.trim()
+    : data.rejectionReason === null;
+  if (!validDecision || !validReason) {
     throw new Error("Unexpected leave request response");
   }
   return data;

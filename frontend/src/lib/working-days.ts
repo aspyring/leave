@@ -16,8 +16,8 @@ export function todayInMauritius(now = new Date()) {
  * Round-trips a date through UTC to reject impossible inputs that JavaScript would normalise into
  * the next month.
  */
-function isCalendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return false;
+export function isCalendarDate(value: string) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
