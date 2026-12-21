@@ -27,7 +27,7 @@ public sealed record LeaveBalanceResponse(string LeaveTypeCode, int CalendarYear
 /// <param name="LeaveTypeCode">The category code that selects the yearly allowance.</param>
 /// <param name="StartDate">The inclusive first date and source of the allocation year.</param>
 /// <param name="EndDate">The inclusive last date in the same year.</param>
-/// <param name="DayPart">The stored day portion, currently FullDay for new requests.</param>
+/// <param name="DayPart">The stored day portion, independent of later calendar corrections.</param>
 /// <param name="DaysTaken">The duration charged at submission.</param>
 /// <param name="Status">The state at the time of this snapshot.</param>
 /// <param name="CreatedAt">The UTC submission time.</param>
@@ -60,24 +60,26 @@ public sealed record RejectLeaveRequest(
     [Required] string? Reason);
 
 /// <summary>
-/// Accepts only the category and dates. Unknown fields are rejected so callers cannot supply ownership,
+/// Accepts only the category, dates and logical period. Unknown fields are rejected so callers cannot supply ownership,
 /// duration, status or audit values.
 /// </summary>
 /// <param name="LeaveTypeCode">The category code that selects the yearly allowance.</param>
 /// <param name="StartDate">The inclusive first date and source of the allocation year.</param>
 /// <param name="EndDate">The inclusive last date in the same year.</param>
+/// <param name="DayPart">Omission preserves full-day clients. An explicit null is not a period.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateLeaveRequest(
     [Required, StringLength(16)] string? LeaveTypeCode,
     [Required] DateOnly? StartDate,
-    [Required] DateOnly? EndDate);
+    [Required] DateOnly? EndDate,
+    string? DayPart = "FullDay");
 
 /// <summary>Returns the saved request to its owner or as confirmation of a manager decision.</summary>
 /// <param name="Id">The request key used in API routes.</param>
 /// <param name="LeaveTypeCode">The category code that selects the yearly allowance.</param>
 /// <param name="StartDate">The inclusive first date and source of the allocation year.</param>
 /// <param name="EndDate">The inclusive last date in the same year.</param>
-/// <param name="DayPart">The stored day portion, currently FullDay for new requests.</param>
+/// <param name="DayPart">The stored day portion, independent of later calendar corrections.</param>
 /// <param name="DaysTaken">The duration charged at submission.</param>
 /// <param name="Status">The state at the time of this snapshot.</param>
 /// <param name="CreatedAt">The UTC submission time.</param>

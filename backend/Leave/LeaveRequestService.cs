@@ -54,7 +54,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         return rows.Where(h => h.HolidayDate.Year == year).ToArray();
     }
 
-    /// <summary>Validates a full-day submission under the employee lock and reserves only working days.</summary>
+    /// <summary>Validates the requested period under the employee lock and reserves only working days.</summary>
     /// <remarks>
     /// Determine today after any lock wait. Check date validity before counting days, then check inclusive
     /// overlap before availability. The server supplies all lifecycle fields.
@@ -63,10 +63,11 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     /// <param name="leaveTypeCode">The submitted category to check against reference data.</param>
     /// <param name="start">The inclusive first calendar date.</param>
     /// <param name="end">The inclusive last calendar date.</param>
+    /// <param name="dayPart">The submitted period or the contract default for an omitted field.</param>
     /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
     /// <returns>The committed snapshot or a specific refusal that leaves no new reservation.</returns>
     internal async Task<CreationResult> CreateAsync(long employeeId, string leaveTypeCode,
-        DateOnly start, DateOnly end, CancellationToken cancellationToken)
+        DateOnly start, DateOnly end, string? dayPart, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted, cancellationToken);
@@ -109,8 +110,21 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         if (!balances.Supports(start.Year))
             return new CreationResult.Invalid("startDate", LeaveBalanceService.UnsupportedYear);
 
+        // Exact wire values only: enum parsing would also accept numbers and comma-separated names.
+        LeaveDayPart? period = dayPart switch
+        {
+            "FullDay" => LeaveDayPart.FullDay,
+            "Morning" => LeaveDayPart.Morning,
+            "Afternoon" => LeaveDayPart.Afternoon,
+            _ => null
+        };
+        if (period is null)
+            return new CreationResult.Invalid("dayPart", "Choose FullDay, Morning or Afternoon.");
+        if (period != LeaveDayPart.FullDay && start != end)
+            return new CreationResult.Invalid("endDate", "A half day must start and end on the same date.");
+
         var holidays = await ReadHolidaysAsync(start.Year, cancellationToken);
-        var workingDays = LeaveCalculator.CountWorkingDays(start, end, holidays.Select(h => h.HolidayDate));
+        var workingDays = LeaveCalculator.Duration(start, end, period.Value, holidays.Select(h => h.HolidayDate));
         if (workingDays == 0)
         {
             return new CreationResult.Invalid("endDate", "Select a range containing at least one working day.");
@@ -119,7 +133,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
         // Separate statement after the lock: Read Committed sees submissions committed by the previous holder.
         var overlaps = await OwnRequests(employeeId)
             .Where(request => request.Status == LeaveStatus.Pending || request.Status == LeaveStatus.Approved)
-            .AnyAsync(LeaveCalculator.Intersects(start, end), cancellationToken);
+            .AnyAsync(LeaveCalculator.Intersects(start, end, period.Value), cancellationToken);
         if (overlaps)
         {
             return new CreationResult.Overlap();
@@ -135,7 +149,7 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
             LeaveTypeCode = leaveTypeCode,
             StartDate = start,
             EndDate = end,
-            DayPart = LeaveDayPart.FullDay,
+            DayPart = period.Value,
             DaysTaken = workingDays,
             Status = LeaveStatus.Pending,
             Version = 1,

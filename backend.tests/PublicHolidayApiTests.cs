@@ -70,6 +70,11 @@ public sealed class PublicHolidayApiTests : ApiFixture
         await AssertProblemAsync(preview, HttpStatusCode.InternalServerError);
         using var submit = await SubmitAsync(employee, Submission("2027-03-11", "2027-03-15"));
         await AssertProblemAsync(submit, HttpStatusCode.InternalServerError);
+        using var half = await SubmitAsync(employee, new
+        {
+            leaveTypeCode = "Annual", startDate = "2027-03-11", endDate = "2027-03-11", dayPart = "Morning"
+        });
+        await AssertProblemAsync(half, HttpStatusCode.InternalServerError);
         Assert.Empty(await ReadDatabaseAsync(this));
         await BalanceAssertions.CheckAsync(this);
     }

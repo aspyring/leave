@@ -116,7 +116,7 @@ public sealed class EmployeeLeaveSecurityTests : IClassFixture<ApiFixture>, IDis
     [InlineData("status")]
     [InlineData("daysTaken")]
     [InlineData("version")]
-    [InlineData("dayPart")]
+    [InlineData("remainingDays")]
     [InlineData("createdAt")]
     [InlineData("updatedAt")]
     [InlineData("decidedById")]

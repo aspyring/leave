@@ -17,16 +17,15 @@ public enum LeaveStatus
 }
 
 /// <summary>
-/// The schema recognises Morning and Afternoon for a single date, but submissions currently use FullDay
-/// only.
+/// A period identifies calendar occupancy without introducing hours or shift boundaries.
 /// </summary>
 public enum LeaveDayPart
 {
-    /// <summary>The entire working day is charged for each weekday in the range.</summary>
+    /// <summary>The entire working day is charged for each working day in the range.</summary>
     FullDay,
-    /// <summary>The schema can represent a morning half-day, but submission does not offer it.</summary>
+    /// <summary>The morning of one working date.</summary>
     Morning,
-    /// <summary>The schema can represent an afternoon half-day, but submission does not offer it.</summary>
+    /// <summary>The afternoon of one working date.</summary>
     Afternoon
 }
 
@@ -46,7 +45,7 @@ public sealed class LeaveRequest
     public DateOnly StartDate { get; set; }
     /// <summary>The last inclusive date in the same year. Neither date is a UTC instant.</summary>
     public DateOnly EndDate { get; set; }
-    /// <summary>The portion of each date requested, set by the server.</summary>
+    /// <summary>The validated period for the entire request.</summary>
     public LeaveDayPart DayPart { get; set; }
     /// <summary>The original charge. Restore this value rather than recalculating it under later rules.</summary>
     public decimal DaysTaken { get; set; }
