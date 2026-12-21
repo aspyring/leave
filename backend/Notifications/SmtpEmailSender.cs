@@ -1,3 +1,4 @@
+using System.Net;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -29,7 +30,22 @@ public sealed class SmtpEmailSender(IOptions<DecisionEmailOptions> settings) : I
         using (var connect = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             connect.CancelAfter(TimeSpan.FromSeconds(options.ConnectTimeoutSeconds));
-            await client.ConnectAsync(options.SmtpHost, options.SmtpPort, SecureSocketOptions.None, connect.Token);
+            // Docker may forward a missing service name to a slow resolver. On Linux an in-progress
+            // native lookup can outlive cancellation. Bound our wait before starting any SMTP work.
+            var lookup = Dns.GetHostAddressesAsync(options.SmtpHost, connect.Token);
+            IPAddress[] addresses;
+            try
+            {
+                addresses = await lookup.WaitAsync(connect.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Observe a late resolver fault without retaining the message or scheduling a send.
+                lookup.GetAwaiter().OnCompleted(() => _ = lookup.Exception);
+                throw;
+            }
+            await client.ConnectAsync(addresses.First().ToString(), options.SmtpPort,
+                SecureSocketOptions.None, connect.Token);
         }
         using var send = CancellationTokenSource.CreateLinkedTokenSource(token);
         send.CancelAfter(TimeSpan.FromSeconds(options.SendTimeoutSeconds));
