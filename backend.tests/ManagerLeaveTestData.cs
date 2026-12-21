@@ -1,11 +1,32 @@
 using System.Net.Http.Json;
 using Leave.Api.Data;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Leave.Api.Tests;
 
 /// <summary>Shares direct manager calls and independent database verification across lifecycle suites.</summary>
 internal static class ManagerLeaveTestData
 {
+    /// <summary>Creates a unique reviewer so the saved decision can be attributed to the actual winner.</summary>
+    /// <param name="fixture">The isolated host that owns the reviewer account.</param>
+    /// <returns>An independent signed-in client for the caller to dispose.</returns>
+    internal static async Task<HttpClient> SignInSecondManagerAsync(ApiFixture fixture)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var account = $"reviewer-{Guid.NewGuid():N}";
+        var user = new User
+        {
+            Email = $"{account}@example.test", DisplayName = "Second reviewer", Role = UserRole.Manager, PasswordHash = ""
+        };
+        user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>()
+            .HashPassword(user, ApiFixture.DemoPassword);
+        database.Users.Add(user);
+        await database.SaveChangesAsync();
+        return await EmployeeLeaveTestData.SignInAsync(fixture, account);
+    }
+
     /// <summary>The manager route prefix, separate from employee history.</summary>
     internal const string Requests = "/api/manager/requests";
 

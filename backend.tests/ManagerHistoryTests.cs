@@ -32,7 +32,8 @@ public sealed class ManagerHistoryTests(ApiFixture fixture) : IClassFixture<ApiF
         var approved = await SeedAsync(fixture, date, date.AddDays(3), LeaveStatus.Approved, "employee2");
         var rejected = await SeedAsync(fixture, date, date, LeaveStatus.Rejected);
         fixture.Clock.Now = Now.AddMinutes(1);
-        using var decision = await DecideAsync(manager, half.Id, "reject",
+        using var second = await SignInSecondManagerAsync(fixture);
+        using var decision = await DecideAsync(second, half.Id, "reject",
             new { reviewedVersion = half.Version, reason = "Cover needed" });
         decision.EnsureSuccessStatusCode();
         var before = await ReadDatabaseAsync(fixture);
@@ -41,6 +42,10 @@ public sealed class ManagerHistoryTests(ApiFixture fixture) : IClassFixture<ApiF
         var rows = (await response.Content.ReadFromJsonAsync<ManagerDecisionResponse[]>())!;
         Assert.Equal(new[] { half.Id, rejected, approved }, rows.Select(row => row.Request.Id));
         Assert.Equal(await decision.Content.ReadFromJsonAsync<LeaveRequestResponse>(), rows[0].Request);
+        Assert.Equal("Second reviewer", rows[0].ManagerDisplayName);
+        Assert.NotEqual(rows[2].Request.DecidedById, rows[0].Request.DecidedById);
+        var otherView = await second.GetFromJsonAsync<ManagerDecisionResponse[]>(path);
+        Assert.Equal(rows, otherView);
         Assert.Equal("Morning", rows[0].Request.DayPart);
         Assert.Equal(0.5m, rows[0].Request.DaysTaken);
         Assert.Equal("Cover needed", rows[0].Request.RejectionReason);

@@ -40,11 +40,12 @@ public sealed class ManagerLeaveSecurityTests : IClassFixture<ApiFixture>, IDisp
     /// <returns>A task covering the denial assertions.</returns>
     private static async Task AssertDeniedAsync(HttpClient client, long id, HttpStatusCode status)
     {
+        using var history = await client.GetAsync($"{Requests}/history");
         using var queue = await client.GetAsync($"{Requests}/pending");
         using var detail = await client.GetAsync($"{Requests}/{id}");
         using var approval = await DecideAsync(client, id, "approve", new { reviewedVersion = 1 });
         using var rejection = await DecideAsync(client, id, "reject", new { reviewedVersion = 1, reason = Reason });
-        foreach (var response in new[] { queue, detail, approval, rejection })
+        foreach (var response in new[] { history, queue, detail, approval, rejection })
         {
             await AssertProblemAsync(response, status);
             Assert.DoesNotContain(Reason, await response.Content.ReadAsStringAsync());
