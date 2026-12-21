@@ -4,14 +4,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LeaveDatePicker } from "@/components/leave-date-picker";
 import { ApiError } from "@/lib/api";
 import { allocationYears } from "@/lib/balances";
-import { getHolidays, submitRequest } from "@/lib/employee";
+import { getHolidays, listRequests, submitRequest } from "@/lib/employee";
 import { LeaveBalances } from "@/components/leave-balances";
 import { duration } from "@/components/request-details";
-import { assessDates, isWeekend, type HolidayCalendar } from "@/lib/working-days";
-import type { LeaveInput } from "@/lib/leave";
+import { assessDates, isWeekend, todayInMauritius, type HolidayCalendar } from "@/lib/working-days";
+import { periodLabels, type DayPart, type LeaveInput } from "@/lib/leave";
+import { conflicts, occupied, type Occupancy } from "@/lib/leave-availability";
 
 /**
  * Keeps a failed or pending calendar distinct from an empty set of exclusions. The request key
@@ -53,7 +54,7 @@ type Errors = Partial<Record<keyof LeaveInput, string>>;
 async function validationErrors(response?: Response) {
   const problem = await response?.json().catch(() => null);
   const errors: Errors = {};
-  for (const field of ["leaveTypeCode", "startDate", "endDate"] as const) {
+  for (const field of ["leaveTypeCode", "startDate", "endDate", "dayPart"] as const) {
     const messages = problem?.errors?.[field];
     if (Array.isArray(messages) && typeof messages[0] === "string") errors[field] = messages[0];
   }
@@ -72,11 +73,47 @@ export function LeaveForm({ year, back, submitted }: {
 }) {
   const [type, setType] = useState("");
   const [revision, setRevision] = useState(0);
-  const { expireSession, notify, pending } = useAuth();
+  const { user, expireSession, notify, pending } = useAuth();
+  const [failure, setFailure] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [dates, setDates] = useState({ startDate: "", endDate: "" });
+  const [half, setHalf] = useState(false);
+  const [period, setPeriod] = useState<Exclude<DayPart, "FullDay"> | "">("");
+  // Key owner data by both identity and refresh attempt so old responses cannot mark a new form.
+  const [availability, setAvailability] = useState<{ key: string; rows: Occupancy[] | null }>();
+  const key = user?.id + ":" + revision;
+  const requests = availability?.key === key ? availability.rows : undefined;
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    listRequests(signal).then(rows => {
+      if (!signal.aborted) setAvailability({ key, rows });
+    }).catch(error => {
+      if (signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) return expireSession();
+      setAvailability({ key, rows: null });
+    });
+    return () => controller.abort();
+  }, [key, expireSession]);
+
   const selectedYear = dates.startDate ? Number(dates.startDate.slice(0, 4)) : year;
-  const calendar = useHolidays(selectedYear);
+  // Two small annual snapshots keep browsing independent from the selected balance year.
+  const calendars: Record<number, ReturnType<typeof useHolidays>> = {
+    [allocationYears[0]]: useHolidays(allocationYears[0]),
+    [allocationYears[1]]: useHolidays(allocationYears[1]),
+  };
+  const calendar = calendars[selectedYear];
+  const [today, setToday] = useState(() => todayInMauritius());
+  useEffect(() => {
+    // Reassess open forms across midnight and after a suspended tab becomes visible.
+    const update = () => setToday(todayInMauritius());
+    const timer = setInterval(update, 30000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
 
   /** Use the same validation order for the preview and the actual fields read on submission. */
   function checkDates(start: string, end: string) {
@@ -85,11 +122,32 @@ export function LeaveForm({ year, back, submitted }: {
     return assessDates(start, end, year === selectedYear ? calendar.rows : undefined);
   }
 
-  const preview = checkDates(dates.startDate, dates.endDate);
+  const { startDate, endDate } = dates;
+  const booked = endDate ? occupied(requests ?? undefined, startDate, endDate) : undefined;
+  const preview = checkDates(startDate, endDate);
+  const nonWorking = !!startDate && (isWeekend(new Date(startDate)) || calendar.rows?.has(startDate));
+  const blocked = half ? booked === "FullDay" : !!booked;
+  const conflict = blocked ? "These dates overlap a pending or approved request. Choose another date or range." : undefined;
+  const dateError = half && nonWorking ? "Choose a working day for half-day leave." :
+    conflict ?? (startDate && endDate ? preview.errors.startDate ?? preview.errors.endDate : undefined);
+  // Never silently move a date or substitute the opposite period after a refresh.
+  if (period && (dateError || conflicts(booked, period))) setPeriod("");
+  const estimate = !dateError && preview.days ? (half ? (period ? 0.5 : null) : preview.days) : null;
+
+  /** Preserve only a compatible single date. No hidden end date or period survives a mode change. */
+  function switchMode(nextHalf: boolean) {
+    setHalf(nextHalf);
+    setPeriod("");
+    setErrors({});
+    setFailure("");
+    if (startDate !== endDate || startDate < today || (nextHalf ? nonWorking || booked === "FullDay" : booked)) {
+      setDates({ startDate: "", endDate: "" });
+    }
+  }
+
   const relevant = preview.days === null || !calendar.rows ? [] : [...calendar.rows].filter(
     ([date]) => date >= dates.startDate && date <= dates.endDate,
   );
-  const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -98,12 +156,12 @@ export function LeaveForm({ year, back, submitted }: {
   useEffect(() => {
     // Wait for the error markup and enabled controls before moving focus after a submission attempt.
     if (!saving && attempt) {
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]:enabled, [role="alert"]')?.focus();
     }
   }, [attempt, saving]);
 
   /**
-   * Rechecks the current form values before sending only category and dates. Blocks duplicate
+   * Rechecks the current form values before sending only category, dates and period. Blocks duplicate
    * attempts while saving or while the previous outcome is unknown.
    */
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -111,9 +169,10 @@ export function LeaveForm({ year, back, submitted }: {
     if (saving || pending || uncertain) return;
     const fields = new FormData(event.currentTarget);
     const leaveTypeCode = fields.get("leaveTypeCode");
-    const startDate = String(fields.get("startDate") ?? "");
-    const endDate = String(fields.get("endDate") ?? "");
-    const invalid = checkDates(startDate, endDate).errors;
+    const invalid: Errors = { ...checkDates(startDate, endDate).errors };
+    if (dateError) invalid.startDate = dateError;
+    const dayPart = half ? period : "FullDay";
+    if (!dayPart && !invalid.startDate && !invalid.endDate) invalid.dayPart = "Select Morning or Afternoon.";
     setAttempt(count => count + 1);
     setFailure("");
     if (leaveTypeCode !== "Annual" && leaveTypeCode !== "Sick") {
@@ -121,13 +180,13 @@ export function LeaveForm({ year, back, submitted }: {
       return;
     }
     setErrors(invalid);
-    if (Object.keys(invalid).length) return;
+    if (!dayPart || Object.keys(invalid).length) return;
 
     setSaving(true);
     try {
-      const saved = await submitRequest({ leaveTypeCode, startDate, endDate });
+      const saved = await submitRequest({ leaveTypeCode, startDate, endDate, dayPart });
       if (!form.current) return;
-      notify(`${saved.leaveTypeCode} leave submitted. Request #${saved.id} is ${saved.status} for ${duration(saved.daysTaken)}.`);
+      notify(`${saved.leaveTypeCode} leave submitted: ${periodLabels[saved.dayPart]}. Request #${saved.id} is ${saved.status} for ${duration(saved.daysTaken)}.`);
       submitted(Number(saved.startDate.slice(0, 4)));
     } catch (cause) {
       if (!form.current) return;
@@ -135,6 +194,7 @@ export function LeaveForm({ year, back, submitted }: {
       if (status === 401) return expireSession();
       if (status === 403) setFailure("Access denied. Check your account and site address.");
       else if (status === 409) {
+        setRevision(value => value + 1);
         setErrors({ startDate: "These dates overlap a pending or approved request. Choose another range." });
       } else if (cause instanceof ApiError && status === 400) {
         const issues = await validationErrors(cause.validation);
@@ -174,24 +234,49 @@ export function LeaveForm({ year, back, submitted }: {
           </select>
           {errors.leaveTypeCode && <p id="type-error" role="alert" className="text-destructive">{errors.leaveTypeCode}</p>}
         </div>
-        {(["startDate", "endDate"] as const).map(field => (
-          <div key={field} className="min-w-0 space-y-2">
-            <label htmlFor={field} className="font-medium">{field === "startDate" ? "Start date" : "End date"}</label>
-            <Input type="date" id={field} name={field} required max="9999-12-30"
-              aria-invalid={!!errors[field]} aria-describedby={errors[field] ? `${field}-error` : undefined}
-              onChange={event => {
-                setDates({ ...dates, [field]: event.currentTarget.value });
-                setErrors({});
-              }}
-              className="h-11 border-neutral-500 px-3" />
-            {errors[field] && <p id={`${field}-error`} role="alert" className="text-destructive">{errors[field]}</p>}
+        <fieldset className="space-y-2 sm:col-span-2">
+          <legend className="font-medium">Leave duration</legend>
+          <div className="flex gap-6">
+            {["Full day", "Half day"].map((label, index) => (
+              <label key={label} className="flex min-h-9 items-center gap-2">
+                <input type="radio" name="duration" className="size-4 accent-teal-900"
+                  checked={half === (index === 1)} onChange={() => switchMode(index === 1)} />{label}
+              </label>
+            ))}
           </div>
-        ))}
-        <output htmlFor="startDate endDate" className="font-medium sm:col-span-2">
-          {errors.startDate || errors.endDate ? null
-            : !dates.startDate || !dates.endDate ? "Select both dates to estimate working days."
-            : preview.days ? `Estimated duration: ${duration(preview.days)}.`
-            : preview.errors.startDate ?? preview.errors.endDate}
+        </fieldset>
+        <LeaveDatePicker dates={dates} today={today} calendars={calendars} half={half} requests={requests ?? undefined}
+          change={next => { setDates(next); setPeriod(""); setErrors({}); setFailure(""); }}
+          error={dateError ?? errors.startDate ?? errors.endDate} />
+        {half && (
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="font-medium">Period</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-1">
+              {(["Morning", "Afternoon"] as const).map(part => (
+                <label key={part} className="flex min-h-9 items-center gap-2">
+                  <input type="radio" name="period" className="size-4 accent-teal-900" required
+                    data-invalid={!!errors.dayPart} aria-describedby={errors.dayPart ? "period-error" : undefined}
+                    disabled={!startDate || !!dateError || conflicts(booked, part)} checked={period === part}
+                    onChange={() => { setPeriod(part); setErrors({}); }} />
+                  {periodLabels[part]}{conflicts(booked, part) && " — booked"}
+                </label>
+              ))}
+            </div>
+            {errors.dayPart && <p id="period-error" role="alert" className="text-destructive">{errors.dayPart}</p>}
+          </fieldset>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+          <p role="status" className="text-muted-foreground">{requests ? "Bookings are checked again on submission."
+            : requests === null ? "Could not load bookings. The server will check on submission." : "Loading bookings…"}</p>
+          <Button type="button" variant="outline" onClick={() => {
+            setRevision(value => value + 1);
+            setErrors({});
+          }}>Refresh availability</Button>
+        </div>
+        <output htmlFor="dates" className="font-medium sm:col-span-2">
+          {estimate ? `Estimated duration: ${duration(estimate)}.`
+            : !startDate ? "Choose a date to begin." : !endDate ? "Choose an end date or use the same day."
+            : half && !period && !dateError ? "Select a period." : null}
         </output>
         {relevant.length > 0 && (
           <ul aria-label="Public holidays in this period" className="space-y-1 text-muted-foreground sm:col-span-2">
@@ -214,7 +299,7 @@ export function LeaveForm({ year, back, submitted }: {
           </div>
         )}
       </fieldset>
-      <LeaveBalances key={revision} type={type} days={preview.days || null} year={selectedYear} />
+      <LeaveBalances key={revision} type={type} days={estimate} year={selectedYear} />
       {failure && <p role="alert" tabIndex={-1} className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap justify-between gap-3">
         <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={back}>

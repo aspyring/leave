@@ -69,7 +69,7 @@ public sealed class EmployeeLeaveController(LeaveRequestService requests, LeaveB
             return Challenge();
         }
         var result = await requests.CreateAsync(employeeId, request.LeaveTypeCode!, request.StartDate!.Value,
-            request.EndDate!.Value, cancellationToken);
+            request.EndDate!.Value, request.DayPart, cancellationToken);
         switch (result)
         {
             case LeaveRequestService.CreationResult.Created created:

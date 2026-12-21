@@ -95,6 +95,69 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Assert.Equal(1, saved.DaysTaken);
     }
 
+    /// <summary>Queues independent clients behind the owner lock and verifies the committed periods.</summary>
+    /// <param name="first">The first writer's day part.</param>
+    /// <param name="second">The period requested by the waiting writer.</param>
+    /// <param name="lastHalf">Whether to leave only half a day for both writers.</param>
+    /// <param name="expected">The expected result after observing the first writer's commit.</param>
+    [Theory]
+    [InlineData("Morning", "Morning", false, HttpStatusCode.Conflict)]
+    [InlineData("Afternoon", "Afternoon", false, HttpStatusCode.Conflict)]
+    [InlineData("Morning", "FullDay", false, HttpStatusCode.Conflict)]
+    [InlineData("Morning", "Afternoon", false, HttpStatusCode.Created)]
+    [InlineData("Morning", "Afternoon", true, HttpStatusCode.BadRequest)]
+    public async Task CompetingPeriods(string first, string second, bool lastHalf, HttpStatusCode expected)
+    {
+        Clock.Now = Now;
+        using var a = await SignInAsync(this, "employee1");
+        using var b = await SignInAsync(this, "employee1");
+        if (lastHalf)
+        {
+            // April has 22 weekdays less Ougadi. Spend another half before competing for the last half.
+            using var april = await SubmitAsync(a, Submission("2027-04-01", "2027-04-30"));
+            april.EnsureSuccessStatusCode();
+            using var half = await SubmitAsync(a, new
+            {
+                leaveTypeCode = "Annual", startDate = "2027-05-03", endDate = "2027-05-03", dayPart = "Morning"
+            });
+            half.EnsureSuccessStatusCode();
+            using var whole = await SubmitAsync(a, Submission("2027-05-04", "2027-05-04"));
+            await AssertProblemAsync(whole, HttpStatusCode.BadRequest);
+            using var holiday = await SubmitAsync(a, new
+            {
+                leaveTypeCode = "Annual", startDate = "2027-03-10", endDate = "2027-03-10", dayPart = "Afternoon"
+            });
+            await AssertProblemAsync(holiday, HttpStatusCode.BadRequest);
+        }
+        var date = new DateOnly(2027, 5, 4);
+        object Request(string dayPart) => new { leaveTypeCode = "Annual", startDate = date, endDate = date, dayPart };
+        await RaceAsync(() => SubmitAsync(a, Request(first)), () => SubmitAsync(b, Request(second)),
+            HttpStatusCode.Created, expected);
+        var stored = await ReadDatabaseAsync(this);
+        var periods = stored.Where(r => r.StartDate == date).Select(r => r.DayPart.ToString()).ToArray();
+        Assert.Equal(expected == HttpStatusCode.Created ? new[] { first, second } : new[] { first }, periods);
+        if (lastHalf) Assert.Equal(22m, stored.Sum(r => r.DaysTaken));
+    }
+
+    /// <summary>Competing terminal actions can release a half-day reservation only once.</summary>
+    [Fact]
+    public async Task RejectionAndCancellationCannotBothRestoreTheHalf()
+    {
+        Clock.Now = Now;
+        using var employee = await SignInAsync(this, "employee1");
+        using var manager = await SignInAsync(this, "manager");
+        using var created = await SubmitAsync(employee, new
+        {
+            leaveTypeCode = "Sick", startDate = "2027-03-11", endDate = "2027-03-11", dayPart = "Afternoon"
+        });
+        created.EnsureSuccessStatusCode();
+        var saved = Assert.Single(await ReadDatabaseAsync(this));
+        await RaceAsync(() => DecideAsync(manager, saved.Id, "reject", new { reviewedVersion = 1, reason = "Cover" }),
+            () => CancelAsync(employee, saved.Id, 1), HttpStatusCode.OK, HttpStatusCode.Conflict);
+        var final = await ReadRequestAsync(this, saved.Id);
+        Assert.Equal((LeaveStatus.Rejected, 2, 0.5m), (final.Status, final.Version, final.DaysTaken));
+    }
+
     /// <summary>
     /// Spends twenty days first. Only one of two disjoint two-day requests can then succeed, even when the
     /// balance must be rebuilt.
@@ -160,6 +223,8 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
     /// <param name="suppress">True to suppress an update, false to raise a database error.</param>
     [Theory]
     [InlineData("submit", false)]
+    [InlineData("half", false)]
+    [InlineData("half", true)]
     [InlineData("reject", false)]
     [InlineData("cancel", false)]
     [InlineData("cancel", true)]
@@ -169,9 +234,13 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         using var owner = await SignInAsync(this, "employee1");
         using var manager = await SignInAsync(this, "manager");
         var day = new DateOnly(2027, 3, 1);
-        var id = operation == "submit" ? 0 : await SeedAsync(this, day, day);
+        var id = operation is "submit" or "half" ? 0 : await SeedAsync(this, day, day);
         Task<HttpResponseMessage> Act() => operation switch
         {
+            "half" => SubmitAsync(owner, new
+            {
+                leaveTypeCode = "Sick", startDate = "2027-03-11", endDate = "2027-03-11", dayPart = "Afternoon"
+            }),
             "submit" => SubmitAsync(owner, Submission("2027-03-11", "2027-03-15")),
             "cancel" => CancelAsync(owner, id, 1),
             _ => DecideAsync(manager, id, "reject", new { reviewedVersion = 1, reason = "Private rejection marker" })
