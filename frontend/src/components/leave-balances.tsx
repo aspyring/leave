@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { duration } from "@/components/request-details";
@@ -15,13 +15,22 @@ type Props = { year: number; type?: string; days?: number | null };
 /** Avoids querying unsupported years and isolates each account, year and retry in a fresh view. */
 export function LeaveBalances(props: Props) {
   const { user } = useAuth();
+  const region = useRef<HTMLDivElement>(null);
   const [retry, setRetry] = useState(0);
   if (!allocationYears.includes(props.year)) {
     return <p role="status" className="text-sm">Leave is only allocated for 2026 and 2027.</p>;
   }
 
   // Remount on a change of owner or year, so an old amount cannot appear under a new heading.
-  return <BalanceSnapshot key={`${user?.id}:${props.year}:${retry}`} {...props} retry={() => setRetry(n => n + 1)} />;
+  // The retry button disappears during the read. Keep its replacement in the same focus context.
+  return (
+    <div tabIndex={-1} ref={region} role="group" aria-label={`Balances for ${props.year}`}>
+      <BalanceSnapshot key={`${user?.id}:${props.year}:${retry}`} {...props} retry={() => {
+        region.current?.focus();
+        setRetry(n => n + 1);
+      }} />
+    </div>
+  );
 }
 
 /**
@@ -61,16 +70,16 @@ function BalanceSnapshot({ year, type, days, retry }: Props & { retry: () => voi
         {(selected ? [selected] : rows).map(row => (
           <div key={row.leaveTypeCode} className="space-y-1 rounded-xl border bg-card p-4">
             <p className="font-medium">{row.leaveTypeCode} leave · {year}</p>
-            <p className="text-lg font-semibold tabular-nums text-primary">{duration(row.remainingDays)} available</p>
+            <p className="text-xl font-semibold tabular-nums">{duration(row.remainingDays)} available</p>
             <p className="text-muted-foreground">{duration(row.allocatedDays)} allocated</p>
           </div>
         ))}
       </div>
-      <p className="text-muted-foreground">Pending requests already reserve days. Availability is checked again when you submit.</p>
+      <p className="text-muted-foreground">Available days exclude pending requests.</p>
       {selected && days != null && (
         <p role="status" className="font-medium">
           {days > selected.remainingDays
-            ? "This request exceeds the last available balance. Choose fewer days or check for changes."
+            ? "Not enough leave available. Choose fewer days or refresh."
             : `Estimated balance after submission: ${duration(selected.remainingDays - days)}.`}
         </p>
       )}

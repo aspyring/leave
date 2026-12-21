@@ -96,7 +96,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Cancel outstanding reads when a mutation starts so stale responses cannot
   // restore the previous identity after sign-out.
   const checking = session.status === "checking";
-  const signedIn = session.status === "ready" && !!session.user;
+  const account = session.status === "ready" ? session.user?.id : undefined;
+  const signedIn = account !== undefined;
   useEffect(() => {
     if (pending || (!checking && !signedIn)) return;
     let controller: AbortController | undefined;
@@ -113,6 +114,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const user = await readSession(signal);
         if (signal.aborted) return;
         if (user) {
+          // A second tab can replace the shared cookie without an intervening anonymous response.
+          if (user.id !== account) {
+            setToast("");
+            setError(null);
+          }
           setSession({ status: "ready", user });
           return;
         }
@@ -148,7 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", checkVisible);
     };
-  }, [checking, signedIn, pending]);
+  }, [checking, signedIn, pending, account]);
 
   /**
    * Confirms that the browser sends back a usable cookie for the same account before entering a
@@ -210,7 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   if (session.status === "checking") return <p role="status">Checking your session…</p>;
   if (session.status === "unavailable") {
     return (
-      <div className="mx-auto max-w-sm space-y-4 text-center">
+      <div className="panel mx-auto max-w-sm space-y-4 text-center">
         <p role="alert">Could not verify your session. {session.error}</p>
         <Button onClick={() => setSession({ status: "checking" })}>Retry</Button>
       </div>
@@ -219,7 +225,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext value={{ user: session.user, notice: session.notice, pending, error, signIn, signOut, expireSession, notify: setToast }}>
-      <div role="status" className="fixed top-3 right-4 z-40 max-w-[min(26rem,90vw)] rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
+      <div role="status" className="mb-5 mx-auto w-fit max-w-full wrap-anywhere rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
         {toast}
       </div>
       {children}

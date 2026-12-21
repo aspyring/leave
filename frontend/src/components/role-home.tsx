@@ -30,7 +30,7 @@ export function RoleHome({ role, children }: { role: Role; children: React.React
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-sm font-semibold text-primary">{role} home</h1>
-          <p className="font-medium">{user.displayName}</p>
+          <p className="text-xl font-semibold">{user.displayName}</p>
           <p className="text-sm text-muted-foreground">{user.email}</p>
         </div>
         <Button onClick={signOut} disabled={pending} variant="outline" className="h-10">
