@@ -102,7 +102,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
     }}>
       <AlertDialogTrigger disabled={pending} render={
         <Button variant={rejecting ? "destructive" : "default"}
-          className={rejecting ? "h-11 px-5 text-destructive" : "h-11  px-5 "} />
+          className={rejecting ? "h-11 px-5 text-destructive" : "h-11 px-5"} />
       }>
         {rejecting ? <><X aria-hidden /> Reject</> : <><Check aria-hidden /> Approve</>}
       </AlertDialogTrigger>
@@ -127,11 +127,11 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
             <p id="reason-help" className="text-muted-foreground">The employee will see this reason.</p>
           </div>
         )}
-        <p className="text-sm" role="status">{saving ? "Saving decision…" : "This decision cannot be undone."}</p>
+        <p className="rounded-lg bg-muted p-3 text-sm" role="status">{saving ? "Saving decision…" : "This decision cannot be undone."}</p>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel} disabled={saving} className="h-10">Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={confirm} disabled={saving || pending}
-            className={rejecting ? "h-10 bg-destructive text-danger-foreground hover:bg-danger-hover" : "h-10  "}>
+            className={rejecting ? "h-10 bg-destructive text-danger-foreground hover:bg-danger-hover" : "h-10"}>
             {saving && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}
             {rejecting ? "Confirm rejection" : "Confirm approval"}
           </AlertDialogAction>
