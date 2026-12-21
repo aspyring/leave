@@ -9,7 +9,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 | Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg) - capture date unconfirmed |
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
-| Delivery status | The mandatory minimum viable product (MVP), [yearly leave balances](#leave-balance-verification), [public holiday exclusion](#public-holiday-verification), [half days](#half-day-verification) and [local decision emails](#decision-email-verification) are implemented. Automation verified the local services, authentication and both decision journeys. I confirmed [D1](#d1)–[D59](#d59) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
+| Delivery status | The mandatory minimum viable product (MVP), [yearly leave balances](#leave-balance-verification), [public holiday exclusion](#public-holiday-verification), [half days](#half-day-verification), [local decision emails](#decision-email-verification) and [manager history](#manager-history-verification) are implemented. Automation verified the local services, authentication and both decision journeys. I confirmed [D1](#d1)–[D60](#d60) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
 
 ## Contents
 
@@ -37,6 +37,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 9. [QA record](#9-qa-record)
    - [Candidate checks](#candidate-performed-manual-qa) · [Agent regression](#mandatory-mvp-regression) · [Balance verification](#leave-balance-verification) · [Holiday verification](#public-holiday-verification) · [Earlier verification](#issue-7-database-verification)
    - [Decision email verification](#decision-email-verification)
+   - [Manager history verification](#manager-history-verification)
 10. [Defects, fixes and retests](#10-defects-fixes-and-retests)
 11. [Status and limitations](#11-status-and-limitations)
 12. [Effort and AI record](#12-effort-and-ai-record)
@@ -219,8 +220,8 @@ Open `/login` in a fresh browser profile. Sign in, refresh and check the name, e
 ### Try both browser workflows
 
 1. **Approval:** Submit as Employee 1 using the steps above. Note the dates and request number, confirm Pending, then sign out. Sign in as Manager. In **Pending requests**, open the matching employee and request, check the dates and saved working days, and select **Approve**. Press Escape to verify dismissal, then reopen and select **Confirm approval**.
-2. Check the saved Approved outcome, manager ID and Mauritius decision time and that the row leaves the queue. Sign out, sign back in as Employee 1 and open the request. Expect **Approved**, the manager ID and decision time in Mauritius, with no rejection reason.
-3. **Rejection:** Sign out and submit different dates as Employee 2. Check Pending, sign out, then sign in as Manager and open that request. Select **Reject**, try **Confirm rejection** with only spaces and check the inline error. Enter a reason suitable for the employee, then confirm. Verify the saved Rejected outcome, reason, manager ID, Mauritius time and queue removal. Sign out and sign back in as Employee 2. Open the row and check **Rejected**, the reason, manager ID and time.
+2. Open **Decision history**, select **Approved** and open the request. Check the saved Approved outcome, manager ID and Mauritius decision time and that the row leaves the queue. Sign out, sign back in as Employee 1 and open the request. Expect **Approved**, the manager ID and decision time in Mauritius, with no rejection reason.
+3. **Rejection:** Sign out and submit different dates as Employee 2. Check Pending, sign out, then sign in as Manager and open that request. Select **Reject**, try **Confirm rejection** with only spaces and check the inline error. Enter a reason suitable for the employee, then confirm. Open **Decision history**, filter by **Rejected** and open the request. Verify the saved Rejected outcome, reason, manager ID, Mauritius time and queue removal. Sign out and sign back in as Employee 2. Open the row and check **Rejected**, the reason, manager ID and time.
 4. **Optional stale review:** In two independent browser profiles, open the same new Pending request as Manager. Decide in one, then confirm in the other. Expect a conflict and a fresh queue, not a second decision. If a write cannot be confirmed, check the refreshed queue and reopen the request if still Pending. Absence is not proof of which decision won.
 
 Keep both origins on `localhost`, not a mix of `localhost` and `127.0.0.1`. If session verification fails, check the API health, allowed origin and browser cookie settings, then **Retry**. If sign-out is unconfirmed, do not assume the session is closed; retry or reload to check it.
@@ -384,11 +385,14 @@ Confirm two days, Pending and version 1. Repeat list/detail as Employee 2; confi
 | Endpoint | Input and result |
 |---|---|
 | `GET /api/manager/requests/pending` | 200, all Pending requests, oldest creation first then lowest ID; `[]` if empty |
+| `GET /api/manager/requests/history` | 200 with all Approved and Rejected requests across managers, newest decision first, then highest request ID. An empty history returns `[]`. |
 | `GET /api/manager/requests/{id}` | 200 for a Pending request; 404 if absent or terminal. This is not a history endpoint. |
 | `POST /api/manager/requests/{id}/approve` | `{"reviewedVersion":1}` → 200 with committed Approved outcome |
 | `POST /api/manager/requests/{id}/reject` | `{"reviewedVersion":1,"reason":"Coverage unavailable"}` → 200 with committed Rejected outcome |
 
-Reads include request ID, employee ID and display name, type code, dates, day part, duration, status, creation/update times and version.
+Pending reads include request ID, employee ID and display name, type code, dates, day part, duration, status, creation/update times and version.
+
+For [#47](https://github.com/aspyring/leave/issues/47), each history entry contains `employeeId`, `employeeDisplayName`, `managerDisplayName` and a nested `request` in the existing decision response format. Names reflect current accounts; the saved manager ID, decision time, reason, period and duration come from the request. Pending and Cancelled rows never appear. Opening details uses that snapshot, not the Pending-only detail route.
 
 Submit the **version actually reviewed**, not a hard-coded 1. Missing, non-integer or non-positive versions, unknown properties, and rejection reasons that are missing, blank or contain a null character (NUL) return 400. The API trims the reason. Approval accepts no reason.
 
@@ -398,7 +402,7 @@ A missing request returns 404 on decision; a stale version or terminal state ret
 
 The service saves once, using one database context and one Read Committed transaction. It reports success only after commit. Early exits dispose of the transaction. A timeout or unrelated write failure returns a safe 500 rather than a misleading stale-decision error.
 
-The result uses the employee request response shape. Every decision stores the manager ID from the validated subject, the same UTC instant for `decidedAt` and `updatedAt`, the reason only for rejection, and version + 1. The owner's existing list/detail reads return the saved outcome. [#16](https://github.com/aspyring/leave/issues/16) shows the saved response above the manager queue until the next review or page reload. See [both roles](#issue-16-decision-metadata-verification). [R14](#r14), [D39](#d39) and the existing database checks require persistence **with** the decision, not in a later write.
+The result uses the employee request response shape. Every decision stores the manager ID from the validated subject, the same UTC instant for `decidedAt` and `updatedAt`, the reason only for rejection, and version + 1. The owner's existing list/detail reads return the saved outcome. [#16](https://github.com/aspyring/leave/issues/16) originally showed a temporary receipt. The manager now sees a short notification and can reopen the outcome in [Decision history](#manager-history-verification). See [both roles](#issue-16-decision-metadata-verification). [R14](#r14), [D39](#d39) and the existing database checks require persistence **with** the decision, not in a later write.
 
 **Manual check:** Use the isolated setup above with distinct sessions. Submit as each employee, inspect both queue details as manager, then send the two different actions using the corresponding versions. Try a blank reason, a stale version, an employee decision and a repeat decision. Compare the saved fields in PostgreSQL with each owner's list/detail after fresh sign-in and again after a non-destructive restart. See [#10 evidence](#issue-10-manager-endpoint-verification).
 
@@ -481,14 +485,14 @@ I started with what each person needs to do after signing in. Employees need to 
 | Review pending requests | View own requests and their status; view yearly balances | Open shared pending queue and request details | No state change |
 | Edit or cancel | Edit own pending request if editing is delivered; confirm cancellation | Reload details if another user changes the request | Valid edit or cancellation; reservation adjusted/restored if applicable |
 | Decide (approve / reject) | - | Review current details, confirm decision; enter non-blank reason for rejection | Status, deciding manager, timestamp and rejection reason; approval keeps the reservation and rejection releases it |
-| See the outcome later | Sign in again; see saved status and rejection reason where applicable | View general decision history if delivered | Existing decision remains available |
+| See the outcome later | Sign in again; see saved status and rejection reason where applicable | Review shared decisions by outcome | Existing decision remains available |
 | Recover from failure | Correct validation errors; retry only where safe; sign in again on expiry | Reload and review after conflict; confirm again before deciding | Failed operations do not partially update requests or balances |
 
 Planned screens and feedback are described in [section 6](#6-the-journey); verify with [QA46](#qa46) and [QA47](#qa47).
 
 ### 3.2 Open questions and my answers
 
-These are the assumptions I made where the brief left room for interpretation. The answers describe the product I planned. [Balances](#leave-balance-verification) and [holiday exclusion](#public-holiday-verification) are implemented. Editing and manager history are still proposals, as explained in the [priority list](#35-priorities).
+These are the assumptions I made where the brief left room for interpretation. The answers describe the product I planned. [Balances](#leave-balance-verification) and [holiday exclusion](#public-holiday-verification) are implemented. [Manager history](#manager-history-verification) is implemented. Editing remains a proposal, as explained in the [priority list](#35-priorities).
 
 | # | Open question | My answer / assumption | Why |
 |---|---|---|---|
@@ -726,6 +730,7 @@ These are a reusable task template, not the status of a particular issue. The as
 | 2026-12-21 | The candidate checked the notices and approved [#43](https://github.com/aspyring/leave/issues/43), including [D53](#d53)–[D56](#d56). | The [implementation and checks](#public-holiday-verification) keep historical charges separate from new calculations. |
 | 2026-12-21 | The candidate approved [#39](https://github.com/aspyring/leave/issues/39) after [#43](https://github.com/aspyring/leave/issues/43), ahead of editing. | [Half days](#half-day-verification) reuse existing periods, balances and calendar checks. Editing remains separate under [FR-11](#fr-11). |
 | 2026-12-21 | The candidate promoted [IDEA-01](#idea-01) to [FR-13](#fr-13) and approved implementing [#26](https://github.com/aspyring/leave/issues/26) before [#19](https://github.com/aspyring/leave/issues/19). | The notification trigger uses the existing manager workflow. The original feedback and keyboard acceptance criteria remain open for frontend refinement; focused decision checks do not close that issue. |
+| 2026-12-21 | The candidate approved [#47](https://github.com/aspyring/leave/issues/47) before [#19](https://github.com/aspyring/leave/issues/19). | Replace the temporary receipt with [shared history](#d60). The wider interface review remains open. |
 
 ### 3.9 Requirements
 
@@ -746,7 +751,7 @@ These requirements define the planned scope, not completed functionality. The as
 | <a name="fr-07"></a>FR-07<br>Must | The system shall reject invalid ranges, starts before today in Mauritius, ranges spanning calendar years and ranges with no working days. It shall exclude weekends from the count and reject overlaps with the same employee’s pending or approved requests.<br>**Acceptance:** Invalid dates, active overlaps, zero-working-day and cross-year requests are rejected; a Friday–Monday range counts as two days when neither is a holiday. | [Q2](#q2), [Q3](#q3); [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17); [D19](#d19) and [D20](#d20); [D23](#d23)<br>**Checks:** [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
 | <a name="fr-08"></a>FR-08<br>Should (1) | The system shall maintain separate annual and sick leave balances for each employee and calendar year, without accrual or carry-over. Submission reserves days. Approval keeps the reservation; rejection or cancellation restores it.<br>**Acceptance:** Each supported year has independent seeded balances of 22 and 15 days respectively (subject to [A1](#a1) verification); insufficient balance is rejected; restoration occurs exactly once. | [Q5](#q5); [R3](#r3), [R4](#r4), [R7](#r7); [A1](#a1); [D5](#d5), [D20](#d20); [R17](#r17)<br>**Checks:** [QA19](#qa19), [QA20](#qa20), [QA38](#qa38) |
 | <a name="fr-09"></a>FR-09<br>Should (2) | The system shall exclude seeded Mauritian public holidays and reject date ranges outside 2026 and 2027.<br>**Acceptance:** A seeded weekday holiday in each supported year is excluded; an unsupported year is rejected clearly. | [R6](#r6), [R9](#r9); [A3](#a3); [D4](#d4), [D6](#d6), [D18](#d18)<br>**Checks:** [QA21](#qa21), [QA22](#qa22) |
-| <a name="fr-10"></a>FR-10<br>Should | The system shall allow managers to view approved and rejected request history.<br>**Acceptance:** Decided requests leave the pending queue and appear in history. | [Q12](#q12); [R12](#r12)<br>**Checks:** [QA12](#qa12) |
+| <a name="fr-10"></a>FR-10<br>Should | The system shall allow managers to view approved and rejected request history.<br>**Acceptance:** Decided requests leave the pending queue and appear in history. | [Q12](#q12); [R12](#r12)<br>**Checks:** [QA12](#qa12); [#47](https://github.com/aspyring/leave/issues/47) [history verification](#manager-history-verification) |
 | <a name="fr-11"></a>FR-11<br>Could (3) | The system shall allow employees to edit their own pending requests, revalidate the changes and adjust any existing reservation.<br>**Acceptance:** Valid edits persist; invalid edits leave the request and balance unchanged; other owners and terminal requests are blocked. | [Q11](#q11); [R11](#r11); [D9](#d9)<br>**Checks:** [QA23](#qa23), [QA24](#qa24) |
 | <a name="fr-12"></a>FR-12<br>Could (4) | The system shall support single-day morning or afternoon leave in 0.5-day increments.<br>**Acceptance:** Opposite halves may coexist; matching halves or a full day overlap; half-day multi-date or non-working-day requests are rejected. | [Q7](#q7), [Q10](#q10); [R10](#r10); [D7](#d7), [D8](#d8)<br>**Checks:** [QA25](#qa25) |
 | <a name="fr-13"></a>FR-13<br>Could (5) | After a manager decision, notify the owning employee by email.<br>**Acceptance:** With local capture available, Mailpit shows the correct recipient, saved decision, duration, period, manager, Mauritius time, balance effect, dashboard link and rejection reason only where applicable. | [IDEA-01](#idea-01); [R21](#r21), [R22](#r22); [D57](#d57)–[D59](#d59)<br>**Checks:** [QA50](#qa50)–[QA55](#qa55) |
@@ -770,7 +775,7 @@ These requirements define the planned scope, not completed functionality. The as
 
 #### Scope boundaries and open decisions
 
-- Employee-specific manager leave history remains a [future idea](#idea-02). [Decision email](#fr-13) is local capture only. General manager decision history remains [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
+- Employee-specific manager leave history remains a [future idea](#idea-02). [Decision email](#fr-13) is local capture only. General manager decision history implements [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
 - The [assessment allocations](#a1) have a dated statutory reference. The [calendar](#mauritius-public-holidays) records dated notices and the outstanding moon-sighting qualification ([A3](#a3)).
 - Supported major versions are confirmed in [D24](#d24); the plan required compatible patch versions and Docker image tags to be verified and pinned during initialisation (see [QA41](#qa41)). Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected ([D19](#d19)–[D20](#d20)). Allocations and holiday coverage both apply to 2026 and 2027.
 - **Allocation coverage:** Only years with seeded allocations have a balance available (2026 and 2027 only, under [D50](#d50)); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
@@ -847,6 +852,7 @@ These are the choices I made or confirmed during planning and design. The dates 
 | <a name="d57"></a>D57<br>2026-12-21 | Use [Mailpit](#decision-emails-in-mailpit) for local capture.<br>**Why:** Reviewers can inspect real SMTP messages without external accounts. | **Alternative:** External delivery.<br>**Effect:** A shared synthetic inbox, not employee mailboxes. | [FR-13](#fr-13), [K3.12](#k3-12), [QA55](#qa55) |
 | <a name="d58"></a>D58<br>2026-12-21 | Await one bounded attempt after commit and transaction disposal.<br>**Why:** SMTP must not hold employee locks or undo decisions. | **Alternative:** A transactional outbox.<br>**Effect:** Some response latency and no durable retry after failure. | [R21](#r21), [R22](#r22), [K12](#k12), [QA53](#qa53), [QA54](#qa54) |
 | <a name="d59"></a>D59<br>2026-12-21 | Use MailKit and MimeKit.Core for one message with HTML and plain-text alternatives.<br>**Why:** Both formats share one set of saved facts. | **Alternative:** Separate templates and a template engine.<br>**Effect:** A small renderer must encode dynamic HTML itself. | [QA50](#qa50)–[QA52](#qa52) |
+| <a name="d60"></a>D60<br>2026-12-21 | Read shared Approved and Rejected requests on opening history. Order by decision time then ID, both descending. Keep the selected outcome when returning from details.<br>**Why:** Managers can recover earlier outcomes after sign-out without relying on the last notification. | **Alternative:** A separate history store would duplicate saved decisions. **Effect:** Filtering the complete list locally is simple for the assessment but the response grows with the number of decisions. | [FR-10](#fr-10), [R12](#r12), [QA12](#qa12) |
 
 ---
 
@@ -886,7 +892,7 @@ The [employee interface](#try-the-employee-interface) uses focused views within 
 
 ### Manager
 
-After signing in, the manager lands on the [shared pending review queue](./frontend/src/components/manager-dashboard.tsx), oldest first. Each row identifies the employee by display name and ID and includes the request number. They open request details, review the current version and confirm approval or rejection; rejection requires a non-blank reason. The queue refreshes after a successful decision. If a request has changed, the manager must reload and review the new details before confirming again. General approved/rejected history is a Should-have feature; employee-specific history is a [future idea](#future-ideas), not part of this workflow.
+After signing in, the manager lands on the [shared pending review queue](./frontend/src/components/manager-dashboard.tsx), oldest first. Each row identifies the employee by display name and ID and includes the request number. They open request details, review the current version and confirm approval or rejection; rejection requires a non-blank reason. The queue refreshes after a successful decision. If a request has changed, the manager must reload and review the new details before confirming again. Opening **Decision history** fetches all saved decisions. Filter by All, Approved or Rejected, then open a read-only outcome. **Back to history** retains the filter. **Refresh** retries a failed read without repeating a decision. Employee-specific history is a [future idea](#future-ideas), not part of this workflow.
 
 ### Screens
 
@@ -898,7 +904,7 @@ After signing in, the manager lands on the [shared pending review queue](./front
 | Request details | Employee | See dates, stored duration, outcome and applicable reason; cancel only while Pending | Loading, error, refresh, confirmation, saved status, return to list |
 | Manager dashboard / review queue | Manager | View shared pending requests | Loading, empty, error, refresh after decision |
 | Decision details | Manager | Review request, approve or reject | Required rejection reason, confirmation, submitting, conflict/review again, success or persistent error |
-| Decision history (Should) | Manager | Review approved and rejected requests | Loading, empty, error; saved decision metadata |
+| Decision history (Should) | Manager | Filter approvals and rejections and read saved details | Loading, empty, error; saved decision metadata |
 
 While a change is being saved, the interface disables repeat submissions. Validation messages identify the affected field. A short notification (toast) confirms success, while errors remain visible and explain what to do next. Retry only when it is safe. If the session expires, the user returns to sign-in with an explanation.
 
@@ -1017,7 +1023,7 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 | <a name="qa9"></a>QA9 · **Pass**<br>Restart containers without deleting volumes | Run `docker compose down` and then `docker compose up` without deleting volumes. Compare the records before and after.<br>**Expected:** The users and requests are still present. | **Agent:** Full-row checksums matched for all seven requests, users and leave types before and after restarting with the same volume. **Candidate:** Requests and decision details were unchanged after restart and recreation. Both roles still worked and the pending queue remained correct.<br>[Agent MVP regression](#mandatory-mvp-regression); [candidate persistence check](#candidate-manual-qa--data-persistence)<br>[Later balance checks](#leave-balance-verification) |
 | <a name="qa10"></a>QA10 · **Pass**<br>Authentication | With no existing session, open the login page and submit valid credentials for each seeded role; sign out between attempts. Try incorrect credentials and call a protected endpoint with invalid or expired JWT cookies.<br>**Expected:** Login is available to guests; valid credentials establish the correct role and dashboard; incorrect credentials leave the user unauthenticated; invalid or expired tokens do not grant protected access. | The agent checked guest access, incorrect credentials, both roles and sign-out. Tests with invalid and expired JWTs passed.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa11"></a>QA11 · **Pass**<br>Manager submits leave | Call the employee submission endpoint with a manager session cookie and valid CSRF Origin/header.<br>**Expected:** Access is denied; no request is stored. | The manager’s POST returned 403 despite valid security headers. No request was created.<br>[Agent regression](#mandatory-mvp-regression) |
-| <a name="qa12"></a>QA12 · **Pass**<br>Manager queue and history | Create requests as both employees; review as manager; decide one.<br>**Expected:** Both pending requests are visible; the decided request leaves the queue and, if history is delivered, appears there. | The manager saw `#7` and `#8` from different employees. Approving `#8` left only `#7`. History was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
+| <a name="qa12"></a>QA12 · **Pass**<br>Manager queue and history | Create requests as both employees; review as manager; decide one.<br>**Expected:** Both pending requests are visible; the decided request leaves the queue and, if history is delivered, appears there. | The manager saw `#7` and `#8` from different employees. Approving `#8` left only `#7`. History was deferred.<br>[Agent regression](#mandatory-mvp-regression). 21 December: [#47](https://github.com/aspyring/leave/issues/47) completed the [history checks](#manager-history-verification). |
 | <a name="qa13"></a>QA13 · **Pass**<br>Rejection reason | Attempt rejection with missing, empty and whitespace-only reasons.<br>**Expected:** API rejects each attempt; request remains Pending. | Missing, empty and whitespace-only reasons returned 400. The UI also blocked whitespace. The automated tests checked that the request remained Pending.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa14"></a>QA14 · **Pass**<br>Decision metadata | Approve and reject separate requests; inspect persisted data.<br>**Expected:** Correct manager identity and timestamp are stored for each decision. | The stored manager ID (3), UTC times and reasons matched both outcomes in the browser.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa15"></a>QA15 · **Pass**<br>Cancellation and ownership | Cancel own pending request; attempt cancellation by another employee and after a decision.<br>**Expected:** Only the owner of a pending request succeeds; terminal state remains unchanged. | The owner cancelled `#3`. Cancelling another employee’s request returned 404. Cancelling an Approved request returned 409. Tests confirmed that final states could not be changed.<br>[Agent regression](#mandatory-mvp-regression) |
@@ -1145,6 +1151,7 @@ The agent tested the implementation at the revision above. GitHub issue links id
 | [FR-09](#fr-09) | [#43](https://github.com/aspyring/leave/issues/43): [seed](./backend/Data/PublicHolidaySeed.cs), [request service](./backend/Leave/LeaveRequestService.cs), [calculator](./backend/Leave/LeaveCalculator.cs) and [form](./frontend/src/components/leave-form.tsx) | [R6](#r6), [R9](#r9), [D18](#d18), [D53](#d53)–[D56](#d56) | [QA21](#qa21), [QA22](#qa22), [QA36](#qa36); [calendar evidence and remaining risk](#public-holiday-verification). |
 | [FR-12](#fr-12) | [#39](https://github.com/aspyring/leave/issues/39): [periods](./backend.tests/HalfDayTests.cs), [picker](./frontend/src/components/leave-date-picker.tsx) and [shared details](./frontend/src/components/request-details.tsx) | [R5](#r5), [R7](#r7), [R10](#r10), [D7](#d7), [D8](#d8), [D41](#d41) | [QA25](#qa25), [QA20](#qa20), [QA40](#qa40); [results](#half-day-verification). |
 | [FR-13](#fr-13) | [#26](https://github.com/aspyring/leave/issues/26): [trigger](./backend/Controllers/ManagerLeaveController.cs), [notification service](./backend/Notifications/LeaveDecisionNotificationService.cs) and [sender](./backend/Notifications/SmtpEmailSender.cs) | [R21](#r21), [R22](#r22), [D57](#d57)–[D59](#d59), [K3.12](#k3-12), [K12](#k12) | [QA50](#qa50)–[QA55](#qa55); [results](#decision-email-verification). |
+| [FR-10](#fr-10) | [#47](https://github.com/aspyring/leave/issues/47): [query](./backend/Leave/LeaveRequestService.cs), [dashboard](./frontend/src/components/manager-dashboard.tsx) and [tests](./backend.tests/ManagerHistoryTests.cs) | [R12](#r12), [UC-11](#uc-11), [D60](#d60), [K5](#k5) | [QA12](#qa12); [history verification](#manager-history-verification). |
 | [NFR-01](#nfr-01) | Browser API client, three workflow controllers, services, EF [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#8](https://github.com/aspyring/leave/issues/8), [#9](https://github.com/aspyring/leave/issues/9), [#10](https://github.com/aspyring/leave/issues/10), [#12](https://github.com/aspyring/leave/issues/12), [#13](https://github.com/aspyring/leave/issues/13), [#14](https://github.com/aspyring/leave/issues/14) | [R18](#r18), [D1](#d1), [D26](#d26), [D42](#d42), [D43](#d43), [D44](#d44), [D45](#d45), [D46](#d46) | Verified [QA1](#qa1), [QA2](#qa2), [QA3](#qa3), [QA9](#qa9), [QA42](#qa42); [K10](#k10): optional services were absent. |
 | [NFR-02](#nfr-02) | Dockerfiles, Compose, migration, DatabaseSeed, locks [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#8](https://github.com/aspyring/leave/issues/8) | [D24](#d24), [D25](#d25), [D49](#d49) | Verified [QA26](#qa26), [QA27](#qa27), [QA41](#qa41); [K2](#k2): repeat on the final revision. |
 | [NFR-03](#nfr-03) | Named PostgreSQL volume [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#10](https://github.com/aspyring/leave/issues/10), [#15](https://github.com/aspyring/leave/issues/15), [#16](https://github.com/aspyring/leave/issues/16) | [R14](#r14), [D39](#d39) | Verified [QA9](#qa9); [K2](#k2): volume deletion and backups were not tested. |
@@ -1549,6 +1556,18 @@ The focused run passed 97 security, contention and notification cases. With deli
 - After a Morning approval, three capture IDs and their bodies survived both `restart mailpit` and `up -d --no-deps --force-recreate mailpit` in the isolated project. Stopping Mailpit did not prevent backend restart or decisions. After the [resolver fix](#b15), browser fetch timings for rejection were 1,146 and 1,018 ms offline, then 82 and 19 ms online. These small samples are not the load test in [QA43](#qa43). The four offline decisions were not replayed.
 - Mailpit listed six captures. Independent SQL confirmed ten terminal rows at version 2 with manager and decision time, and verified all eight balances against allocation minus Pending and Approved usage. The final 2027 Annual balances were 19.5 and 21.5; both Sick balances were 15. The agent also built a clean local clone at `ebf6c35` as `leave26clean`, with new secrets and separate storage, and repeated both decision journeys. Only these test projects were removed. No development database or existing inbox was used.
 
+### Manager history verification
+
+21 December 2026. Codex verified [#47](https://github.com/aspyring/leave/issues/47) against [FR-10](#fr-10), [R12](#r12), [UC-11](#uc-11) and [QA12](#qa12). This extends the [original confirmation checks](#issue-16-decision-metadata-verification), not the candidate's manual QA.
+
+**Automated checks.** Locked restore and `dotnet test backend.tests --no-restore -c Release` gave 246 baseline passes and 248 after implementation, with no failures or skips. The 35 manager tests included anonymous, employee and stale-role denial, two managers reading identical results, equal decision times, a legacy one-day charge spanning several weekdays and a competing decision observed by the losing reviewer. The full suite retained balance, concurrency, holiday, half-day and email coverage. EF reported no model change. In the frontend, `node --test *.test.mjs` passed 41 tests before and after. Lint with zero warnings allowed, production build and type checking passed.
+
+**Browser and API.** In isolated Compose project `history47` (UI 13470, API 18470, Mailpit 18425), Playwright saw empty history. Direct employee API submissions created two half days. The manager saw both, approved the afternoon and rejected the morning. The queue went from two to one to empty. History showed the rejection first. Keyboard checks covered view selection, filtering, opening details, confirmation and returning to the focused filter. The empty Rejected filter differed from empty history. Read-only details showed employee, dates, period, charge, outcome, manager, Mauritius time and the reason only for rejection.
+
+**Recovery and persistence.** Injected 503 responses on the queue after approval and history after rejection showed read errors separately from success. Refresh recovered both without another write. Switching away from a held history read cancelled it; a late 401 did not replace the current view. Both outcomes survived reload, sign-out and sign-in, application restart and recreation of all four containers with volumes retained. Independent SQL before and after recreation showed the same manager ID, timestamps, reason and 0.5-day charges. Annual balances were 21.5 and 22 days respectively. Mailpit retained exactly two messages. Only the isolated project was removed.
+
+**Limits.** History is a snapshot, not a live feed. Reopen or refresh it for another manager's changes. A missing confirmation does not prove rollback: check both lists before acting again ([K5](#k5)). The full-list trade-off is recorded in [D60](#d60). Broader keyboard and visual review remains with [#19](https://github.com/aspyring/leave/issues/19).
+
 ## 10. Defects, fixes and retests
 
 The agent did not reproduce any new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. Missing self-review evidence and incomplete handover records are disclosed in [section 8](#8-task-tracking-and-evidence) and [section 11](#11-status-and-limitations), not counted as product fixes.
@@ -1583,6 +1602,7 @@ The local checks covered submission, approval, rejection, cancellation and retri
 | Request and decision workflow | Verified locally by automation | Both browser journeys, competing managers, ambiguous writes and retained records after restart. See [#14 evidence](#issue-14-manager-frontend-verification). |
 | Access rules | Backend verified | Role and ownership checks, pending-only manager review and manager eligibility rechecks. See [#10 evidence](#issue-10-manager-endpoint-verification). |
 | [Decision email](#fr-13) | Verified locally | [Approval, rejection and outage evidence](#decision-email-verification). The dashboard remains authoritative. |
+| [Manager history](#fr-10) | Verified locally | [#47](https://github.com/aspyring/leave/issues/47) [history verification](#manager-history-verification). |
 | Frontend screens | Core workflow verified locally | [Employee](#issue-13-employee-frontend-verification) and [manager](#issue-14-manager-frontend-verification) views. [Cancellation](#issue-15-cancellation-verification) verified. [Decision metadata](#issue-16-decision-metadata-verification) verified. [Working-day consistency](#issue-18-working-day-consistency) verified. [Balances](#leave-balance-verification) verified for [#17](https://github.com/aspyring/leave/issues/17). |
 | Docker Compose startup | Verified locally | Clean clone verified on default loopback ports; see [setup evidence](#clean-checkout-verification). |
 | Migrations and sample data | Verified locally | [Balance migration and reconciliation](#leave-balance-verification), core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
@@ -1591,7 +1611,7 @@ The local checks covered submission, approval, rejection, cancellation and retri
 
 **Scope and evidence to reconcile before submission**
 
-- The planning answers describe the intended product. The application excludes weekends and public holidays from new leave charges and tracks balances, including single-date half days, but does not support editing. The manager sees a decision confirmation, not a searchable history. See [FR-08](#fr-08), [FR-09](#fr-09), [FR-10](#fr-10), [FR-11](#fr-11) and [FR-12](#fr-12).
+- The planning answers describe the intended product. The application excludes weekends and public holidays from new leave charges and tracks balances, including single-date half days, but does not support editing. Managers can filter shared decisions by outcome but cannot search by employee. See [FR-08](#fr-08), [FR-09](#fr-09), [FR-10](#fr-10), [FR-11](#fr-11) and [FR-12](#fr-12).
 - [NFR-10](#nfr-10) and [D33](#d33) describe manual frontend QA. Later evidence also records temporary Playwright automation and automated calculation tests. These supplement rather than replace the candidate’s manual checks.
 - The original result definitions do not list **Partial**, although [QA24](#qa24), [QA31](#qa31), [QA32](#qa32) and [QA44](#qa44) use it. Their observations identify the remaining checks. No result has been reclassified. The original change log describes planning decisions, not a dated deferral for every optional feature. The matrix links to scope and current limitations instead.
 - [QA40](#qa40) was partial in the earlier decision check and passed in the later regression using separate controlled clocks. That is not evidence of a single synchronised browser and server run.
@@ -1604,7 +1624,7 @@ The local checks covered submission, approval, rejection, cancellation and retri
 - The self-issued JWT is an assessment choice ([K3.1](#k3-1)); Microsoft [recommends standards-based OAuth/OIDC](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) for production authentication through a dedicated identity provider (OpenID Connect, or OIDC, on top of OAuth). The local HTTP exception and shared demo password are not for production; login throttling and stronger account protections are deferred ([K3.2](#k3-2), [K3.9](#k3-9)).
 - Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). Session restoration, employee request creation and manager reads and decisions check whether the account still has the expected role. The check does not lock the manager row, so a role change outside the application can still occur before the transaction commits. Employee reads still trust a validated role claim until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
 - The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
-- General manager decision history is Should-have; [employee-specific history](#idea-02) is deferred. [Decision emails](#fr-13) are local, shared and best-effort, not guaranteed external delivery.
+- General manager decision history is implemented; [employee-specific history](#idea-02) is deferred. [Decision emails](#fr-13) are local, shared and best-effort, not guaranteed external delivery.
 - **A lost decision response.** If the connection drops just after a manager approves a request, it may disappear from the queue. The queue alone cannot tell the manager whether it was approved, rejected or cancelled. I would not treat an empty queue as proof of approval. A draft rejection reason is held in memory and is lost on reload, session loss or a version change. Editing is not implemented.
 
 ### Submission readiness
@@ -1649,6 +1669,8 @@ Actual hours have not been entered. Use the clock-in and clock-out log, includin
 
 The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). No candidate time entry was supplied for this increment.
 
+The [#47](https://github.com/aspyring/leave/issues/47) work covered the shared read, dashboard, regression checks and [history verification](#manager-history-verification). Candidate effort remains for the clock log.
+
 | Phase | Approx. hours |
 |---|---|
 | Planning and journey map | TODO |
@@ -1686,6 +1708,7 @@ The table records each contribution at the time it was made. A pending review re
 | Codex ([#43](https://github.com/aspyring/leave/issues/43)) | Researched the government notices, implemented the calendar and preview, and updated tests and this report. Context7 was unavailable; the agent consulted official EF Core and React documentation. | The candidate independently checked the two calendars and additional-day communiqué and approved the decisions. The [verification](#public-holiday-verification) was agent-executed; candidate code review remains separate. |
 | Codex ([#39](https://github.com/aspyring/leave/issues/39)) | Implemented the approved period and calendar changes, tested them and recorded [browser and database evidence](#half-day-verification). Used shadcn MCP, the Base Nova registry and published DayPicker declarations because Context7 was unavailable. | Agent checks are not candidate QA or human effort. No candidate hours supplied; review and remote delivery remain outstanding. |
 | Codex ([#26](https://github.com/aspyring/leave/issues/26)) | Checked official Mailpit and package sources when Context7 was unavailable, implemented the approved design, tested SMTP and recorded [agent evidence](#decision-email-verification). | Candidate review and actual hours remain separate. |
+| Codex ([#47](https://github.com/aspyring/leave/issues/47)) | Implemented the approved read and dashboard, extended integration tests and ran isolated [browser and persistence checks](#manager-history-verification). Context7 was unavailable; existing project patterns were used. | Candidate review remains separate. |
 
 ---
 
@@ -1875,7 +1898,7 @@ If a supported row is missing during a write, the same calculation runs before c
 
 **Overlap** ([D41](#d41)): compare inclusive calendar ranges for the same employee, across all types, in Pending or Approved status; two single-day half requests on the same date conflict only when their half-day periods match, and a full day conflicts with either half. Even intersecting ranges that share only a non-working day conflict; working-day exclusions affect the duration, not the date-range conflict rule. A working-time-only overlap policy was considered but not selected.
 
-**Decisions.** Store the final manager, timestamp and rejection reason (if applicable) directly on the request. There is at most one decision; the proposed general decision history would read Approved/Rejected rows. Keep Cancelled rows for the employee's own history. `updated_at` records the latest mutation, not a separate cancellation audit trail. No separate decisions, audit events, session, role or team tables are necessary for the current fixed-role, JWT-based scope. Full edit history and per-employee manager history are not being introduced.
+**Decisions.** Store the final manager, timestamp and rejection reason (if applicable) directly on the request. There is at most one decision; general decision history reads Approved/Rejected rows. Keep Cancelled rows for the employee's own history. `updated_at` records the latest mutation, not a separate cancellation audit trail. No separate decisions, audit events, session, role or team tables are necessary for the current fixed-role, JWT-based scope. Full edit history and per-employee manager history are not being introduced.
 
 The balance service restores the saved duration, not a new calculation. Holiday exclusions never reprice old reservations ([D54](#d54)). The existing decimal columns also hold half-day charges and balances without a migration.
 
@@ -1909,7 +1932,7 @@ classDiagram
         +GetRequest()
         +Approve()
         +Reject()
-        +ListDecided()
+        +ListHistory()
     }
     class AuthService {
         +Authenticate()
@@ -1931,7 +1954,7 @@ classDiagram
         +ListPendingAsync()
         +GetForManagerAsync()
         +DecideAsync()
-        +ListDecidedAsync()
+        +ListHistoryAsync()
     }
     class LeaveCalculator {
         +CountWorkingDays(start, end, holidays)
@@ -1974,7 +1997,7 @@ classDiagram
     LeaveBalanceService ..> AppDbContext
 ```
 
-`LeaveBalanceService` and its controller operation implement [FR-08](#fr-08). `EditRequest`/`EditAsync` are conditional on [FR-11](#fr-11); `ListDecided`/`ListDecidedAsync` on [FR-10](#fr-10). The calendar read and submission share [FR-09](#fr-09) validation. The same calculation supplies the working-date check for [FR-12](#fr-12). Dependencies are shown with dashed arrows; they are not ownership or inheritance relationships. `PasswordHasher<User>` and `TimeProvider` are framework types, not custom implementations. The authentication controller's sign-out operation represents the session boundary; ASP.NET Core clears the matching cookie directly as confirmed in [D47](#d47). No JWT revocation or server-side session table is implied.
+`LeaveBalanceService` and its controller operation implement [FR-08](#fr-08). `EditRequest`/`EditAsync` are conditional on [FR-11](#fr-11). `ListHistory`/`ListHistoryAsync` implement [FR-10](#fr-10). The calendar read and submission share [FR-09](#fr-09) validation. The same calculation supplies the working-date check for [FR-12](#fr-12). Dependencies are shown with dashed arrows; they are not ownership or inheritance relationships. `PasswordHasher<User>` and `TimeProvider` are framework types, not custom implementations. The authentication controller's sign-out operation represents the session boundary; ASP.NET Core clears the matching cookie directly as confirmed in [D47](#d47). No JWT revocation or server-side session table is implied.
 
 #### Domain entity classes
 
@@ -2034,7 +2057,7 @@ This entity view maps one-to-one to the ER model; the two User associations have
 |---|---|---|
 | `AuthController`, `AuthService`, `JwtTokenService` | Public sign-in, credential verification using ASP.NET Core PasswordHasher, JWT issuance with one-hour lifetime, current-user identity; protected sign-out at the session boundary. See the confirmed cookie transport and CSRF design in [13.4](#134-data-flow-diagram). | [QA6](#qa6), [QA10](#qa10), [QA34](#qa34), [QA35](#qa35) |
 | `EmployeeLeaveController` | Employee-only HTTP actions; obtain identity from authenticated claims, map input/output DTOs and return appropriate status codes. Never trust an employee ID supplied by a client as proof of ownership. | [QA1](#qa1), [QA5](#qa5), [QA11](#qa11), [QA15](#qa15), [QA23](#qa23) |
-| `ManagerLeaveController` | Manager-only queue, detail and decision actions; optional decided history. Forward reviewed version and reason to the service. | [QA2](#qa2), [QA3](#qa3), [QA4](#qa4), [QA12](#qa12), [QA13](#qa13), [QA29](#qa29) |
+| `ManagerLeaveController` | Manager-only queue, detail and decision actions; read-only decision history. Forward reviewed version and reason to the service. | [QA2](#qa2), [QA3](#qa3), [QA4](#qa4), [QA12](#qa12), [QA13](#qa13), [QA29](#qa29) |
 | `LeaveRequestService` | Shared business rules, role/ownership scoping, terminal state checks, request creation, cancellation, decisions and reads (editing is deferred); own transaction and employee-level row lock for every mutation. | [QA8](#qa8), [QA14](#qa14), [QA17](#qa17), [QA24](#qa24), [QA39](#qa39), [QA42](#qa42) |
 | `LeaveCalculator` | Pure calculation of working-day duration and inclusive date overlap. The service supplies checked holiday dates for [FR-09](#fr-09); the period determines the charge and whether intersecting dates conflict. No database or HTTP dependency. | [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37) |
 | `LeaveBalanceService` | Read yearly allocations; validate, reserve or restore tracked balance rows within the request service's existing transaction. No independent commit. | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38) |
@@ -2064,7 +2087,7 @@ DTOs are separate from EF entities. The following are illustrative contracts, no
 - Confirmed service separation ([D42](#d42)–[D45](#d45)): keep a single request service for both roles and a small pure calculator; use the shared scoped balance helper for availability and reservations. The balance helper never owns a second transaction.
 - Authenticated identity comes from validated JWT claims; Next.js remains a presentation-only frontend; the browser calls ASP.NET Core directly. See the approved cookie and CSRF flow in [13.4](#134-data-flow-diagram). Authentication middleware, exception handling and logging remain cross-cutting rather than business entities.
 
-**Implementation boundary:** the [balance service](./backend/Leave/LeaveBalanceService.cs) is implemented. The MVP uses separate controllers, one shared request service, a calculator with no database dependencies and direct EF Core access. The helper stages changes on the same scoped context. Only the request service saves and commits a request mutation. The [startup initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) owns its separate per-employee transactions. The authentication classes and DTOs are delivered as described in the [API setup](#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The shared service now handles [employee create/list/detail/cancel](#employee-requests-api) and [manager pending review and decisions](#manager-requests-api). Editing and decided history remain design-only.
+**Implementation boundary:** the [balance service](./backend/Leave/LeaveBalanceService.cs) is implemented. The MVP uses separate controllers, one shared request service, a calculator with no database dependencies and direct EF Core access. The helper stages changes on the same scoped context. Only the request service saves and commits a request mutation. The [startup initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) owns its separate per-employee transactions. The authentication classes and DTOs are delivered as described in the [API setup](#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The shared service now handles [employee create/list/detail/cancel](#employee-requests-api) and [manager pending review and decisions](#manager-requests-api). The same service reads [shared decisions](#fr-10). Editing remains design-only.
 
 ### 13.4 Data flow diagram
 
@@ -2188,7 +2211,7 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 
 #### Main data flows and verification
 
-[F5](#f5) now covers cancellation and restoration. [F6](#f6) includes the employee's balance lookup. Editing and manager history remain deferred.
+[F5](#f5) now covers cancellation and restoration. [F6](#f6) includes the employee's balance lookup. It also covers shared manager history. Editing remains deferred.
 
 | Flow | Data and processing | Result / failure behaviour | Traceability |
 |---|---|---|---|
@@ -2197,7 +2220,7 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 | <a name="f3"></a>F3 - Manager review and decision | The manager reviews the Pending request and submits that version with the decision. Rejection requires a reason. The service locks the employee row, checks the state and version again and records the manager and UTC time. Only rejection restores a balance. | The API commits one decision or returns 409 for a stale or final request. After commit the API attempts [local capture](#fr-13). It cannot apply the same decision or balance change twice. | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05), [QA2](#qa2), [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
 | <a name="f4"></a>F4 - Employee returns later | The employee signs in again if necessary. The API retrieves only that employee’s requests, with saved outcomes and any available balances. | The UI shows saved values without exposing other employees’ records. | [FR-03](#fr-03), [QA5](#qa5), [QA9](#qa9), [QA2](#qa2), [QA3](#qa3) |
 | <a name="f5"></a>F5 - Cancel or edit | The owner asks to cancel or, if available, edit a request. The service locks the employee row, checks that the request is Pending and validates any edit. Any balance adjustment or restoration belongs to the same transaction. | The API returns the updated DTO and version or rejects the change without modifying the record. | [FR-06](#fr-06), [FR-11](#fr-11), [QA15](#qa15), [QA23](#qa23), [QA24](#qa24) |
-| <a name="f6"></a>F6 - Optional read flows | Employees see their own yearly allocations after role and ownership checks. Shared manager decision history remains deferred. | The UI handles loading and errors independently of request history. A manager could not select an employee for a separate history view. | [FR-08](#fr-08), [FR-10](#fr-10), [QA19](#qa19), [QA12](#qa12), [QA38](#qa38), [QA46](#qa46) |
+| <a name="f6"></a>F6 - Optional read flows | Employees see their own yearly allocations after role and ownership checks. Managers read saved approvals and rejections across employees. | The UI handles loading and errors independently of request history. A manager cannot select an employee for a separate history view. | [FR-08](#fr-08), [FR-10](#fr-10), [QA19](#qa19), [QA12](#qa12), [QA38](#qa38), [QA46](#qa46) |
 | <a name="f7"></a>F7 - Sign out and error recovery | A CSRF-protected POST to the API clears the cookie. For failed changes, the UI uses ProblemDetails or a safe connection error and clears or refreshes the affected view. A conflict requires a new review rather than an automatic retry. | Response bodies and logs must not expose JWTs or secrets. The API uses 401, 403 or 409 as appropriate and returns safe server errors. | [FR-01](#fr-01), [NFR-12](#nfr-12), [QA34](#qa34), [QA35](#qa35), [QA45](#qa45), [QA47](#qa47) |
 
 #### DFD implementation and verification gate
