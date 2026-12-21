@@ -31,7 +31,6 @@ export function useHolidays(year: number) {
   return { rows: rows ?? undefined, failed: rows === null, retry: () => setRetry(n => n + 1) };
 }
 
-
 /** A missing read is unknown, not evidence that a period is free. */
 export function useBookings(revision: number) {
   const { user, expireSession } = useAuth();

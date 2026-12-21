@@ -118,7 +118,7 @@ export function EmployeeDashboard() {
   }
 
   return (
-    <section className="space-y-5 border-t pt-6">
+    <section className={id === "new" ? "max-w-3xl space-y-5 border-t pt-6" : "space-y-5 border-t pt-6"}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 key={`${id}:${revision}`} tabIndex={-1} ref={focusHeading}
           className="view-title">

@@ -73,9 +73,8 @@ export function LeaveForm({ year, back, submitted }: {
 
   /** Use the same validation order for the preview and the actual fields read on submission. */
   function checkDates(start: string, end: string) {
-    const year = Number(start.slice(0, 4));
-    if (!allocationYears.includes(year)) return assessDates(start, end, "unsupported");
-    return assessDates(start, end, year === selectedYear ? calendar.rows : undefined);
+    const holidays = calendars[Number(start.slice(0, 4))];
+    return assessDates(start, end, holidays ? holidays.rows : "unsupported");
   }
 
   const { startDate, endDate } = dates;
@@ -94,7 +93,7 @@ export function LeaveForm({ year, back, submitted }: {
   function switchMode(nextHalf: boolean) {
     setHalf(nextHalf);
     setPeriod("");
-    setErrors(current => ({ leaveTypeCode: current.leaveTypeCode, ...(!startDate ? { startDate: current.startDate } : {}) }));
+    setErrors(current => ({ leaveTypeCode: current.leaveTypeCode, startDate: startDate ? undefined : current.startDate }));
     setFailure("");
     if (startDate !== endDate || startDate < today || (nextHalf ? nonWorking || booked === "FullDay" : booked)) {
       setDates({ startDate: "", endDate: "" });
@@ -123,8 +122,7 @@ export function LeaveForm({ year, back, submitted }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || pending || uncertain) return;
-    const fields = new FormData(event.currentTarget);
-    const leaveTypeCode = fields.get("leaveTypeCode");
+    const leaveTypeCode = type;
     const invalid: Errors = { ...checkDates(startDate, endDate).errors };
     if (dateError) invalid.startDate = dateError;
     const dayPart = half ? period : "FullDay";
@@ -169,13 +167,13 @@ export function LeaveForm({ year, back, submitted }: {
   }
 
   return (
-    <form method="post" ref={form} noValidate onSubmit={submit} className="panel mx-auto max-w-3xl space-y-6">
+    <form method="post" ref={form} noValidate onSubmit={submit} className="panel space-y-6">
       <p className="text-sm text-muted-foreground">
         Start today or later in Mauritius. Stay within one year and include a working day. Weekends and public holidays do not count.
       </p>
       <fieldset disabled={saving || uncertain || pending} className="grid min-w-0 gap-5 text-sm sm:grid-cols-2">
-        <div className="space-y-2 sm:col-span-2">
-          <label htmlFor="leaveTypeCode" className="font-medium">Leave type</label>
+        <div className="space-y-2">
+          <label htmlFor="leaveTypeCode" className="block font-medium">Leave type</label>
           <select id="leaveTypeCode" name="leaveTypeCode" required value={type}
             aria-invalid={!!errors.leaveTypeCode} aria-describedby={errors.leaveTypeCode ? "type-error" : undefined}
             onChange={event => {
@@ -189,9 +187,9 @@ export function LeaveForm({ year, back, submitted }: {
           </select>
           {errors.leaveTypeCode && <p id="type-error" role="alert" className="text-destructive">{errors.leaveTypeCode}</p>}
         </div>
-        <fieldset className="space-y-2 sm:col-span-2">
+        <fieldset className="min-w-0 space-y-2">
           <legend className="font-medium">Leave duration</legend>
-          <div className="flex gap-6">
+          <div className="flex flex-wrap gap-x-6">
             {["Full day", "Half day"].map((label, index) => (
               <label key={label} className="flex min-h-9 items-center gap-2">
                 <input type="radio" name="duration" className="size-4"
@@ -220,18 +218,18 @@ export function LeaveForm({ year, back, submitted }: {
             {errors.dayPart && <p id="period-error" role="alert" className="text-destructive">{errors.dayPart}</p>}
           </fieldset>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-accent p-3 sm:col-span-2">
+          <output htmlFor="dates" className="font-medium empty:hidden">
+            {estimate ? `Estimated duration: ${duration(estimate)}.`
+              : !startDate ? "Choose a date to begin." : !endDate ? "Choose an end date or use the same day."
+              : half && !period && !dateError ? "Select a period." : null}
+          </output>
           <p role="status" className="text-muted-foreground">{requests ? null
             : requests === null ? "Bookings unavailable. You can still submit." : "Loading bookings…"}</p>
-          <Button type="button" variant="outline" onClick={() => {
-            setRevision(value => value + 1);
-          }}>Refresh availability</Button>
+          <Button type="button" className="ml-auto" variant="outline" onClick={() => setRevision(value => value + 1)}>
+            Refresh availability
+          </Button>
         </div>
-        <output htmlFor="dates" className="rounded-lg bg-accent p-3 font-medium empty:hidden sm:col-span-2">
-          {estimate ? `Estimated duration: ${duration(estimate)}.`
-            : !startDate ? "Choose a date to begin." : !endDate ? "Choose an end date or use the same day."
-            : half && !period && !dateError ? "Select a period." : null}
-        </output>
         {relevant.length > 0 && (
           <ul aria-label="Public holidays in this period" className="space-y-1 text-muted-foreground sm:col-span-2">
             {relevant.map(([date, holiday]) => (

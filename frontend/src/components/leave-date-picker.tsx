@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ComponentProps } from "react";
 import { CalendarDays } from "lucide-react";
-import { labelDayButton, type DateRange } from "react-day-picker";
+import type { DateRange } from "react-day-picker";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,9 @@ import { occupied, type Occupancy } from "@/lib/leave-availability";
 import { allocationYears } from "@/lib/balances";
 import { calendarDate, calendarKey, displayDate } from "@/lib/calendar-date";
 import { isWeekend, type HolidayCalendar } from "@/lib/working-days";
+
+/** Match the visible numeral rather than an English ordinal such as "1st" for voice input. */
+const dayLabel = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "Indian/Mauritius" });
 
 /** Selection stays date-only; an empty end means the range is not complete. */
 export type Dates = { startDate: string; endDate: string };
@@ -34,7 +37,7 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
     <CalendarDayButton {...props} modifiers={modifiers}>
       {children}
       {(modifiers.am || modifiers.pm || modifiers.booked) && (
-        <small aria-hidden className="absolute bottom-0.5 text-[10px] font-bold leading-none">
+        <small aria-hidden className="absolute bottom-0.5 text-[11px] font-bold leading-none">
           {modifiers.booked ? "×" : modifiers.am ? "AM" : "PM"}
         </small>
       )}
@@ -78,7 +81,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
 
   return (
     <div className="min-w-0 space-y-2 sm:col-span-2">
-      <span id="dates-label" className="font-medium">{half ? "Leave date" : "Leave dates"}</span>
+      <span id="dates-label" className="block font-medium">{half ? "Leave date" : "Leave dates"}</span>
       <Popover open={open} onOpenChange={next => {
         if (next) setMonth(startDate ? startDate.slice(0, 7) : initialMonth);
         setOpen(next);
@@ -89,7 +92,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
           <CalendarDays aria-hidden /><span id="dates-value">{summary}</span>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Choose leave dates" initialFocus={false}
-          className="max-h-[min(90dvh,var(--available-height))] w-[min(24rem,94vw)] gap-2 overflow-y-auto p-3">
+          className="max-h-[min(90dvh,var(--available-height))] w-[min(24rem,92vw)] gap-2 overflow-y-auto p-3">
           <Calendar
             {...(half ? {
               mode: "single" as const, selected: from,
@@ -116,7 +119,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
                 ? booked === "FullDay" || !!holiday(date) || isWeekend(new Date(calendarKey(date)))
                 : !!booked);
             }}
-            className="w-full p-0 [--cell-size:min(2.75rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
+            className="w-full p-0 [--cell-size:min(2.75rem,10vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
             classNames={{
               week: "mt-1 flex w-full",
               disabled: "text-muted-foreground [&_button:disabled]:opacity-100 [&_button]:line-through",
@@ -133,9 +136,9 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
               provisional: date => !!holiday(date)?.provisional,
             }}
             modifiersClassNames={{ weekend: "bg-muted underline decoration-dotted", holiday: "bg-muted" }}
-            labels={{ labelDayButton: (date, flags, options, lib) => {
+            labels={{ labelDayButton: (date, flags) => {
               const entry = holiday(date);
-              return [labelDayButton(date, flags, options, lib), flags.weekend && "weekend", entry?.name,
+              return [flags.today && "Today", dayLabel.format(date), flags.selected && "selected", flags.weekend && "weekend", entry?.name,
                 entry?.provisional && "provisional date", flags.am && "morning booked",
                 flags.pm && "afternoon booked", flags.booked && "fully booked", !requests && "bookings unknown", !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
             } }}

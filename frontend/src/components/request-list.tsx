@@ -38,7 +38,7 @@ export function RequestList({ rows, open }: {
                 <span className="text-sm font-normal text-muted-foreground">Request #{row.id}</span>
               </>}
             </span>
-            <span className="col-span-full grid gap-1 md:col-span-1">
+            <span className="col-span-full grid gap-1 md:col-span-1 lg:[&_span.block]:inline lg:[&_span.block]:before:content-['_·_']">
               {"employeeId" in row && <span className="font-medium">{row.leaveTypeCode} leave
                 <span className="text-sm text-muted-foreground"> #{row.id}</span>
               </span>}

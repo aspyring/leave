@@ -34,7 +34,7 @@ function HistoryView({ rows, filter, setFilter }: HistoryFilter & { rows: Histor
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <label className="flex items-center gap-3 font-medium">
-        Outcome
+          Outcome
           <select ref={node => {
             if (node && returning.current) {
               returning.current = false;

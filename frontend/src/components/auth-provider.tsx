@@ -47,6 +47,16 @@ function failure(error: unknown) {
   return "The service returned an error. Please try again later.";
 }
 
+/** Disabling the submitting button may have released focus. Do not interrupt an active input. */
+export function focusAuthFailure(node: HTMLParagraphElement | null) {
+  if (node && document.activeElement === document.body) node.focus();
+}
+
+/** Repeated session failures replace Retry, so announce the new explanation first. */
+function focusError(node: HTMLParagraphElement | null) {
+  node?.focus();
+}
+
 /** A previously recognised session has become unusable. This is not a confirmed voluntary sign-out. */
 const expired: Session = {
   status: "ready", user: null, notice: "Your session is no longer valid. Please sign in again.",
@@ -213,11 +223,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  if (session.status === "checking") return <p role="status">Checking your session…</p>;
+  if (session.status === "checking") return <h1 className="view-title"><span role="status">Checking your session…</span></h1>;
   if (session.status === "unavailable") {
     return (
       <div className="panel mx-auto max-w-sm space-y-4 text-center">
-        <p role="alert">Could not verify your session. {session.error}</p>
+        <h1 className="text-xl font-semibold">Session unavailable</h1>
+        <p role="alert" tabIndex={-1} ref={focusError}>Could not verify your session. {session.error}</p>
         <Button onClick={() => setSession({ status: "checking" })}>Retry</Button>
       </div>
     );

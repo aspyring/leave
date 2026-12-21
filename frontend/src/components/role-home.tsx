@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { LogOut } from "lucide-react";
-import { useAuth } from "@/components/auth-provider";
+import { focusAuthFailure, useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import type { CurrentUser } from "@/lib/auth";
 
@@ -37,7 +37,7 @@ export function RoleHome({ role, children }: { role: Role; children: React.React
           <LogOut aria-hidden /> {pending ? "Signing out…" : "Sign out"}
         </Button>
       </div>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p ref={focusAuthFailure} tabIndex={-1} role="alert" className="text-sm text-destructive">{error}</p>}
       {children}
     </div>
   );
