@@ -9,7 +9,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 | Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg) - capture date unconfirmed |
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
-| Delivery status | The mandatory minimum viable product (MVP) and [yearly leave balances](#leave-balance-verification) are implemented. Automation verified the local services, authentication and both decision journeys. I confirmed [D1](#d1)–[D52](#d52) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
+| Delivery status | The mandatory minimum viable product (MVP), [yearly leave balances](#leave-balance-verification) and [public holiday exclusion](#public-holiday-verification) are implemented. Automation verified the local services, authentication and both decision journeys. I confirmed [D1](#d1)–[D56](#d56) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
 
 ## Contents
 
@@ -19,7 +19,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 2. [Setup guide](#2-setup-guide)
    - [Test accounts](#seeded-test-users) · [Authentication API](#authentication-api) · [Tests](#tests)
    - [Try both browser workflows](#try-both-browser-workflows) · [Existing database upgrade](#upgrading-an-existing-database)
-   - [Employee requests API](#employee-requests-api)
+   - [Mauritius public holidays](#mauritius-public-holidays) · [Employee requests API](#employee-requests-api)
    - [Manager requests API](#manager-requests-api)
 3. [Plan](#3-plan)
    - [Questions](#32-open-questions-and-my-answers) · [Assumptions](#33-assumptions) · [Rules](#34-proposed-rules) · [Risks](#36-risks)
@@ -34,7 +34,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 7. [Rules and assumptions](#7-rules-and-assumptions)
 8. [Task tracking and evidence](#8-task-tracking-and-evidence)
 9. [QA record](#9-qa-record)
-   - [Candidate checks](#candidate-performed-manual-qa) · [Agent regression](#mandatory-mvp-regression) · [Balance verification](#leave-balance-verification) · [Earlier verification](#issue-7-database-verification)
+   - [Candidate checks](#candidate-performed-manual-qa) · [Agent regression](#mandatory-mvp-regression) · [Balance verification](#leave-balance-verification) · [Holiday verification](#public-holiday-verification) · [Earlier verification](#issue-7-database-verification)
 10. [Defects, fixes and retests](#10-defects-fixes-and-retests)
 11. [Status and limitations](#11-status-and-limitations)
 12. [Effort and AI record](#12-effort-and-ai-record)
@@ -57,7 +57,7 @@ I kept the approval process simple. Managers share one queue, so there is no nee
 ### How the application works
 
 - **Who can act?** The browser displays the user interface (UI). The backend application programming interface (API) checks who signed in and what they may do. An employee can see only their own requests. Any manager can review the shared pending queue, but cannot submit leave as an employee.
-- **How many days?** For example, Friday to Monday includes four calendar dates but only two weekdays. The form previews the count. The API calculates it independently and the UI then shows the saved value. Public holidays are not yet deducted. An overlap still counts even if the only shared date is Sunday.
+- **How many days?** Friday to Monday covers four calendar dates. Normally this costs two days, but if Friday is a public holiday it costs only one. The form previews the charge; the API calculates and saves it independently. An active request still blocks an overlap even if the only shared date is a Sunday or public holiday.
 - **How much is available?** For each of 2026 and 2027, employees start with 22 Annual and 15 Sick days under the [assessment assumptions](#a1). Submission reserves days. Approval keeps that reservation; rejection or cancellation releases it once. See the [balance rules](#r7).
 - **Which date applies?** A leave date has no time of day. The API compares it with today in Mauritius, not the device's local date. Decision times represent instants: PostgreSQL stores them in Coordinated Universal Time (UTC) and the UI displays Mauritius time (UTC+4).
 - **What if two people act at once?** The API locks the employee's database row so that only one operation at a time can change that employee's leave. The next operation waits, then reads the committed data again. A transaction saves related changes together or rolls them all back. A version number separately protects the manager: if the request changed since review, the API refuses the decision rather than applying it to unseen details.
@@ -146,6 +146,33 @@ The frontend and API bind to host loopback only. Next.js serves the page; the br
 
 To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. If an endpoint is briefly unavailable just after Compose reports the containers running, check `docker compose logs backend` for **Database migrations and seed completed**. A migration or seed failure stops API startup.
 
+### Upgrading an existing database
+
+**Do not start the new backend against the candidate's existing database without separate approval.** Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume. Never remove `leave_postgres-data`.
+
+1. Confirm the intended Compose project and database service with `docker compose ps`. Stop the old frontend, backend and any other writers. Leave only PostgreSQL running. Older writers can reserve the wrong duration.
+2. Make a private backup outside the repository. Use the actual configured database and role; the commands below use the documented defaults. Stop on any command failure. Use a new path each time. The archive contains credentials in hashed form and private leave records, so do not commit it or post its contents.
+
+```powershell
+docker compose stop frontend backend
+$archive = "leave-before-holidays-$([guid]::NewGuid()).dump"
+docker compose exec -T db pg_dump -U leave -d leave -Fc -f "/tmp/$archive"
+docker compose exec -T db pg_restore --list "/tmp/$archive"
+docker compose cp "db:/tmp/$archive" "$HOME/$archive"
+Get-FileHash -LiteralPath "$HOME/$archive" -Algorithm SHA256
+```
+
+3. Verify the copied archive by restoring it into a **separate, empty, disposable PostgreSQL 18 database**. Copy the file into that test container and run `pg_restore --exit-on-error --no-owner --no-acl -U <test-role> -d <empty-test-database> /tmp/<archive>` there. Compare the user and request counts and ordered records with the source, including balances and calendar rows if those tables already exist. A readable archive listing alone does not establish that the backup can be restored. Keep the verified private copy.
+4. Run this [read-only reconciliation report](./docs/balance-preflight.sql) against the intended database. It works before and after the balance table exists. Save the output privately, along with counts and an ordered comparison of the historical requests, including durations, timestamps, versions and decisions. Capture existing balance rows as well.
+
+```powershell
+Get-Content -Raw ./docs/balance-preflight.sql | docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U leave -d leave
+```
+
+5. Check the database name and role. **Stop** if the first report lists any conflicting requests, the second reports `STOP`, or any query fails. Investigate before asking for an explicit resolution under [D50](#d50), [D51](#d51) and [D52](#d52). Missing rows are expected on the first upgrade. The report calculates what should be available; it never changes data.
+6. With approval and a clean preflight, run `docker compose up -d --build --wait` using the same volume. Check the [health endpoints](#build-and-start) and backend logs. If needed, the earlier balance migration runs first. The [holiday migration](./backend/Data/Migrations/20261220231420_AddPublicHolidays.cs) adds only the calendar table and its constraints. The repeatable seed adds missing dates, but a different name or unexpected date stops startup for review. The initialiser checks each employee in a separate transaction before this instance serves requests. A later failure can leave the migration and earlier employees' valid rows committed. Resolve the conflict rather than dropping the table or restarting an old writer. A subsequent startup rechecks those rows without deducting again.
+7. Repeat the report. Expect no conflicting requests and only `consistent` allocations. Confirm that the original users, requests and existing balances are unchanged. Compare the ordered dates and names with the [reviewed calendar](#mauritius-public-holidays) using `SELECT holiday_date, name FROM public_holidays ORDER BY holiday_date;`. Verify both years as each employee and repeat after a restart. If verification fails, stop writers and retain the source volume and backup. Investigate on a separate restored copy before authorising any repair or recovery. Do not overwrite the original database as a shortcut.
+
 ### Seeded test users
 
 For local testing, Compose defaults to the public password `LeaveDemo-Local-2026!` for these  local accounts. The database stores only ASP.NET Core Identity password hashes.
@@ -156,13 +183,13 @@ For local testing, Compose defaults to the public password `LeaveDemo-Local-2026
 | Employee 2 | `employee2@example.test` |
 | Manager | `manager@example.test` |
 
-The seed also adds the `Annual` and `Sick` leave types. It does not create requests. Run `docker compose restart backend` to rerun the seed without resetting data. Existing users and leave types are matched by email and type code; no rows are overwritten. To apply a changed environment value, recreate the backend with `docker compose up -d backend`; a new password only applies to accounts created after the change.
+The seed also adds the `Annual` and `Sick` leave types and the [holiday calendar](#mauritius-public-holidays). It does not create requests. Run `docker compose restart backend` to rerun the seed without resetting data. Existing users and leave types are matched by email and type code; no rows are overwritten. To apply a changed environment value, recreate the backend with `docker compose up -d backend`; a new password only applies to accounts created after the change.
 
 Open `/login` in a fresh browser profile. Sign in, refresh and check the name, email and role. Try the other role’s URL (`/employee` or `/manager`); expect your own home instead. **Sign out** before switching accounts. A guest opening either URL should return to sign-in. The former health button is replaced by sign-in; use the API health links above for diagnostics.
 
 ### Try the employee interface
 
-1. Sign in as Employee 1. In **My requests**, check the balances for the selected year, select **New request**, choose Annual or Sick and enter an inclusive date range with at least one weekday, starting today or later in Mauritius, within 2026 or 2027. The start date selects the form's balance year. Changing the dashboard year does not filter the request history.
+1. Sign in as Employee 1. In **My requests**, check the balances for the selected year, select **New request**, choose Annual or Sick and enter an inclusive date range with at least one working day, starting today or later in Mauritius, within 2026 or 2027. The start date selects the form's balance year. Changing the dashboard year does not filter the request history.
 2. Select **Submit request**. Check the success message and the new Pending row. Open it to see the saved duration and submission time. If the outcome is uncertain, refresh **My requests** before considering another submission.
 3. To test cancellation, open a different Pending request. Select **Cancel request**, then **Keep request** or press Escape. Reopen the dialog and select **Confirm cancellation**.
 4. Refresh the list and check that the status is Cancelled. Check that the request has left the manager queue, then submit the same dates again as the owner.
@@ -216,6 +243,55 @@ Invoke-WebRequest "$api/api/auth/logout" -Method Post -Headers $headers -WebSess
 
 Repeat with the manager and confirm `/api/auth/me` returns 401 after logout. Omit either CSRF header on an unsafe request and expect 403. Do not print cookie values or dump the jar as QA evidence.
 
+### Mauritius public holidays
+
+**Calendar checked on 21 December 2026.** The [reviewed seed](./backend/Data/PublicHolidaySeed.cs) covers 15 distinct dates in 2026 and 16 in 2027, including weekends. Each year has ten weekday exclusions on the published dates. The candidate independently checked the amended 2026 list, the 2027 list and the additional-day communiqué. The agent rechecked the [Prime Minister’s Office publications](https://pmo.govmu.org/SitePages/ViewCommunique.aspx) against the database before handover.
+
+- [General Notice 611 of 2026](https://pmo.govmu.org/Communique/GN_No._611-Amendment_to_Public_Holidays_2026.pdf), dated 25 May and posted on 3 June 2026, supersedes the original date for Ganesh Chaturthi. Use Tuesday 15 September, **not** 16 September.
+- [Government Gazette 59, 13 August 2026, Act 13, section 46 and Eighth Schedule](https://mauritiusassembly.govmu.org/mauritiusassembly/wp-content/uploads/2026/08/Act1326.pdf) amended the Sunday rule. The [2 October 2026 communiqué](https://pmo.govmu.org/Communique/Communiqu%C3%A9_PMO_Public%20Holiday.pdf) adds Monday 9 November following Divali. Do not apply this retrospectively to February or generate substitutes for Saturdays.
+- [General Notice 1088 of 2026](https://pmo.govmu.org/Communique/Public_Holidays_2027.pdf), dated 31 August and posted on 2 October 2026, includes Monday 6 September 2027 following Ganesh Chaturthi. The two Monday descriptions below are explanatory labels, not additional festival names. The notices use different spellings for Ugaadi and Ougadi.
+- Both notices qualify Eid-Ul-Fitr by moon visibility. [Local reporting on 19 March 2026](https://defimedia.info/eid-ul-fitr-celebree-ce-samedi-21-mars-maurice) corroborates 21 March 2026. No separate final government sighting notice was located. **10 March 2027 remains provisional** ([D53](#d53)); the API sends the qualifier separately. The older 2026 portal link returned 404. The amended notice was available. The posted dates above are PMO publication records, not inferred Gazette issue dates. No further applicable change was found in the sources checked; this does not rule out later announcements.
+
+| Mauritius date | Day | Observance or explanatory label |
+|---|---|---|
+| 2026-01-01 | Thursday | New Year |
+| 2026-01-02 | Friday | New Year |
+| 2026-02-01 | Sunday | Abolition of Slavery; Thaipoosam Cavadee |
+| 2026-02-15 | Sunday | Maha Shivaratree |
+| 2026-02-17 | Tuesday | Chinese Spring Festival |
+| 2026-03-12 | Thursday | Independence Day and Republic Day |
+| 2026-03-19 | Thursday | Ugaadi |
+| 2026-03-21 | Saturday | Eid-Ul-Fitr |
+| 2026-05-01 | Friday | Labour Day |
+| 2026-08-15 | Saturday | Assumption of the Blessed Virgin Mary |
+| 2026-09-15 | Tuesday | Ganesh Chaturthi |
+| 2026-11-02 | Monday | Arrival of Indentured Labourers |
+| 2026-11-08 | Sunday | Divali |
+| 2026-11-09 | Monday | Public holiday following Divali (display label) |
+| 2026-12-25 | Friday | Christmas |
+| 2027-01-01 | Friday | New Year |
+| 2027-01-02 | Saturday | New Year |
+| 2027-01-22 | Friday | Thaipoosam Cavadee |
+| 2027-02-01 | Monday | Abolition of Slavery |
+| 2027-02-06 | Saturday | Chinese Spring Festival |
+| 2027-03-06 | Saturday | Maha Shivaratree |
+| 2027-03-10 | Wednesday | Eid-Ul-Fitr (provisional) |
+| 2027-03-12 | Friday | Independence Day and Republic Day |
+| 2027-04-07 | Wednesday | Ougadi |
+| 2027-05-01 | Saturday | Labour Day |
+| 2027-09-05 | Sunday | Ganesh Chaturthi |
+| 2027-09-06 | Monday | Public holiday following Ganesh Chaturthi (display label) |
+| 2027-10-29 | Friday | Divali |
+| 2027-11-01 | Monday | All Saints Day |
+| 2027-11-02 | Tuesday | Arrival of Indentured Labourers |
+| 2027-12-25 | Saturday | Christmas |
+
+**How a deduction works.** Under the employee lock, the [request service](./backend/Leave/LeaveRequestService.cs) reads all 31 rows once, checks the count and every date/name pair against the reviewed seed, then supplies the selected year to the [pure calculator](./backend/Leave/LeaveCalculator.cs). The date key prevents duplicates. This small, fixed read detects missing dates even outside the requested range. A mismatch anywhere blocks both calendar reads and new submissions with a safe 500 rather than a false estimate or reservation. It does not prevent a refund based on saved data. The API never uses the seed as a fallback for a failed query.
+
+The calculator counts inclusive weekdays and subtracts only distinct weekday holidays within the range. A Sunday holiday is already excluded; a separately published Monday is excluded in its own right. Calendar overlap still includes both dates ([D41](#d41)). For example, 11–12 and 12–15 March 2027 each cost one working day but cannot both be active for one employee. The [form](./frontend/src/components/leave-form.tsx) uses the same database calendar and compares ISO dates without converting them to the device’s local time. No browser estimate is submitted.
+
+**Correcting a notice.** Confirm the new official publication and record its date and scope. Identify affected periods for review without changing them. Stop all writers and follow the [verified-backup procedure](#upgrading-an-existing-database). Review a new targeted migration that checks the expected old values, updates only the affected reference rows and fails on unexpected conflicts. Update the seed, provisional annotation and test expectations in the same release. Test on a restored copy before deployment. Compare historical requests and balances before and after, refresh open forms and verify a new calculation. Never rerun the calculator over saved charges ([D54](#d54)). There is no synchronisation service, holiday editor or automatic extension into another year.
+
 ### Employee requests API
 
 [Issue #9](https://github.com/aspyring/leave/issues/9) uses the existing Employee policy and API-owned cookie. The employee ID comes from the validated JWT subject, never from request data.
@@ -227,6 +303,7 @@ Repeat with the manager and confirm `/api/auth/me` returns 401 after logout. Omi
 | `POST /api/employee/requests/{id}/cancel` | `{"reviewedVersion":1}` → 200 with the committed Cancelled request; use the version shown in the opened detail |
 | `GET /api/employee/requests/{id}` | 200 for an owned request; the same 404 for a missing or foreign-owned ID |
 | `GET /api/employee/balances?year=2027` | 200 with Annual and Sick allocations for the signed-in employee only, in that order. |
+| `GET /api/employee/public-holidays?year=2027` | 200 with the [verified calendar](#mauritius-public-holidays) in ascending date order. Each item contains a date-only string, a name and a Boolean qualifier, for example `{"date":"2027-03-10","name":"Eid-Ul-Fitr","provisional":true}`. |
 
 **Balance response.** For example, after reserving five Annual days:
 
@@ -241,9 +318,11 @@ The server takes identity from the authenticated session, not an employee parame
 
 A displayed balance is a snapshot, not a guarantee. The API rechecks availability after taking the lock. It accepts the exact remaining duration. Insufficient leave returns 400 with the requested and available amounts in `errors.leaveTypeCode`; an unsupported request year returns 400 in `errors.startDate`. An overlap or a stale decision still returns 409. Use **Refresh** to see another session's changes.
 
+**Holiday preview.** The employee endpoint uses the same cookie, role policy, year validation and `no-store` policy as the balance read. The form fetches the selected year, not one record per date. Switching years discards the previous result. If loading fails, **Retry holidays** repeats only the read. Both estimates disappear; an independently loaded current balance remains visible. Valid dates may still be submitted for an authoritative check. A failed read is never interpreted as a calendar with no holidays ([D55](#d55)).
+
 Creation accepts only `leaveTypeCode` (`Annual` or `Sick`), `startDate` and `endDate` (ISO `yyyy-MM-dd`).
 
-The API rejects unknown JSON properties, invalid dates, a start before today in Mauritius, cross-year ranges, boundary dates that the PostgreSQL provider (Npgsql) treats as infinity, and ranges with no weekdays (400). It stores the inclusive Monday–Friday count, `Pending`, `FullDay`, version 1 and UTC timestamps.
+The API rejects unknown JSON properties, invalid dates, a start before today in Mauritius, cross-year ranges, boundary dates that the PostgreSQL provider (Npgsql) treats as infinity, and ranges with no working days (400). After checking date bounds, past starts and cross-year ranges, it now checks supported years before zero days or overlap. For example, Saturday 1 January 2028 returns the year error rather than a weekend error. It stores the inclusive weekday count less distinct weekday holidays, `Pending`, `FullDay`, version 1 and UTC timestamps.
 
 Leave request responses contain the request ID, type code, dates, day part, persisted duration/status, timestamps, version and any saved decision fields (`decidedById`, `decidedAt`, `rejectionReason`); they omit the employee ID and credentials.
 
@@ -382,19 +461,19 @@ Planned screens and feedback are described in [section 6](#6-the-journey); verif
 
 ### 3.2 Open questions and my answers
 
-These are the assumptions I made where the brief left room for interpretation. The answers describe the product I planned. Balances are now [implemented](#leave-balance-verification). Public holidays, editing, half days and manager history are still proposals, as explained in the [priority list](#35-priorities).
+These are the assumptions I made where the brief left room for interpretation. The answers describe the product I planned. [Balances](#leave-balance-verification) and [holiday exclusion](#public-holiday-verification) are implemented. Editing, half days and manager history are still proposals, as explained in the [priority list](#35-priorities).
 
 | # | Open question | My answer / assumption | Why |
 |---|---|---|---|
 | <a name="q1"></a>Q1 | Can an employee cancel a pending request? | Yes, while it is still pending. A decided request cannot be cancelled. | This lets employees withdraw a request they no longer need while keeping decided outcomes final. |
-| <a name="q2"></a>Q2 | Do weekends and public holidays count as days taken? | I would exclude both weekends and Mauritian public holidays. The MVP excludes weekends only. | Days taken should reflect the working days actually missed and we assume that weekends are not working days. |
+| <a name="q2"></a>Q2 | Do weekends and public holidays count as days taken? | I would exclude both weekends and Mauritian public holidays. The original MVP excluded only weekends; [holiday exclusion](#public-holiday-verification) followed. | Days taken should reflect the working days actually missed and we assume that weekends are not working days. |
 | <a name="q3"></a>Q3 | Can requests overlap, and can past dates be requested? | No to both: overlapping requests and requests that start in the past are blocked. | This prevents double-counting and backdating. |
 | <a name="q4"></a>Q4 | Is a reason required when a manager rejects? | Yes, a reason is required. | Employees can return later and understand why a request was rejected. |
 | <a name="q5"></a>Q5 | Is there a leave balance, and what happens at zero? | Each type and year has a separate balance. Submission reserves days, and rejection or cancellation restores them. At zero, no further positive duration can be reserved. | Reserving days prevents two Pending requests from spending the same allowance. |
 | <a name="q6"></a>Q6 | Which manager decides: any manager, or the employee's own? | Any manager can decide any pending request. | With one shared queue, there are no reporting lines to maintain. |
 | <a name="q7"></a>Q7 | Are half days or leave types supported? | The two types are annual and sick leave. I planned separate balances and the option to take 0.5 of a working day. | The [allocation assumptions](#a1) explain the amounts. Half days would make balances fractional. |
 | <a name="q8"></a>Q8 | Can managers request leave for themselves? | No, only employees request leave. | This avoids a manager deciding their own request and keeps the access model simple. |
-| <a name="q9"></a>Q9 | What happens for dates outside the years with seeded holidays? | Requests are only accepted within 2026 or 2027 when holiday support is delivered; cross-year requests are rejected. | This prevents a missing holiday list from silently changing the count. |
+| <a name="q9"></a>Q9 | What happens for dates outside the years with seeded holidays? | Requests are only accepted within 2026 or 2027; cross-year requests are rejected. | This prevents a missing holiday list from silently changing the count. |
 | <a name="q10"></a>Q10 | How does an employee pick a half day? | Only as a single-day request, either morning or afternoon. A multi-day request always covers whole days. | This keeps the day count and overlap rules simple. |
 | <a name="q11"></a>Q11 | Can an employee edit a pending request? | I would allow an employee to edit their own request while it is pending. | An employee who picked the wrong date should not have to cancel the request and start again. |
 | <a name="q12"></a>Q12 | What does a manager see beyond requests waiting for a decision? | I proposed a history of approvals and rejections alongside the pending queue. | Managers can check earlier outcomes without asking employees. |
@@ -407,7 +486,7 @@ These are the assumptions I made where the brief left room for interpretation. T
 |---|---|---|
 | <a name="a1"></a>A1 | The employees are assumed to qualify for 22 Annual and 15 Sick days per calendar year. These amounts are assessment defaults, not a full statutory entitlement calculation. | Eligibility, part-time calculations, accrual and accumulation could change actual entitlement. |
 | <a name="a2"></a>A2 | Managers share one review queue: any manager can see and decide any pending request. | If managers were scoped to teams, the data model would need a manager-to-employee link and the API an extra check. |
-| <a name="a3"></a>A3 | Mauritian public holidays are stored as a seeded list of dates for the years the exercise covers (2026 and 2027; official source and dates: TODO). | Incorrect or incomplete seed dates would produce inaccurate day counts; unsupported years are rejected when holiday support is delivered. |
+| <a name="a3"></a>A3 | Mauritian public holidays are stored as a seeded list of dates for the years the exercise covers (2026 and 2027; [official sources and dates](#mauritius-public-holidays)). | Incorrect or incomplete seed dates would produce inaccurate day counts; unsupported years are rejected. |
 | <a name="a4"></a>A4 | Three users are seeded: 2 employees and 1 manager, the minimum the brief requires. | The any-manager rule cannot be shown with a second manager; add a seeded user if needed. |
 
 **Source for [A1](#a1).** The check on 17 December 2026 used only secondary summaries. On 19 December the agent checked pages 33–34 of the Ministry of Labour's [Workers’ Rights Act 2019, consolidated as at 9 August 2025](https://labour.govmu.org/Documents/Legislations/THE%20WORKERS%20RIGHTS%20Act%202019/A%20Consolidated%20Version%20of%20the%20Workers%27%20Rights%20Act%202019%20as%20at%209%20August%202025.pdf). The [official legislation portal](https://lawsofmauritius.govmu.org/portal/viewlegislationdocument/web/?docnumber=QWN0IDIwIG9mIDIwMTk%3D&doctitle=&doctype=act) was also consulted. For qualifying workers other than part-time workers, sections 45(1) and 46(1)(a) provide 20 working days of annual leave and 15 working days of sick leave on full pay respectively, after twelve consecutive months with the same employer, for subsequent qualifying twelve-month periods. Section 45(2) provides two additional days. Grouping those with Annual leave is an assessment choice.
@@ -429,7 +508,7 @@ These are proposals for the exercise, not company policy. The role, state, date 
 | <a name="r3"></a>R3 | Each request is for one leave type (annual or sick) and is checked against the remaining balance of that type and calendar year. | API and UI | Matches [Q7](#q7) and the balance feature. |
 | <a name="r4"></a>R4 | For each supported calendar year, each employee receives 22 annual days and 15 sick days (see [A1](#a1)). | Seed data | Matches [A1](#a1). |
 | <a name="r5"></a>R5 | A new request is blocked if it starts in the past or overlaps another pending or approved request of the same employee. Rejected and cancelled requests do not count. Inclusive calendar date ranges are compared, even if their intersection contains only a non-working date; opposite single-day halves remain compatible when half days are delivered. | API and UI | Matches [Q3](#q3) and [Q7](#q7); [D41](#d41). |
-| <a name="r6"></a>R6 | Days taken are the working days in the range, excluding weekends and, if [FR-09](#fr-09) is delivered, Mauritian public holidays. | API and UI | Matches [Q2](#q2); the API and UI must show the same number. |
+| <a name="r6"></a>R6 | Days taken are the working days in the range, excluding weekends and Mauritian public holidays under [FR-09](#fr-09). | API and UI | Matches [Q2](#q2); the API and UI must show the same number. |
 | <a name="r7"></a>R7 | Days are reserved from the balance when a request is submitted. Approval does not deduct them again. Rejection or cancellation restores the saved duration exactly once. | API | Matches [Q5](#q5). |
 | <a name="r8"></a>R8 | Only employees can submit requests; managers can only decide them. | API (role check) and UI | Matches [Q8](#q8). |
 | <a name="r9"></a>R9 | Requests are only accepted for dates within 2026 or 2027, as covered by the seeded holiday list; other dates are rejected with a clear message. | API and UI | Matches [Q9](#q9). |
@@ -469,7 +548,7 @@ The ratings are estimates, not measured probabilities. The register separates po
 | <a name="k3"></a>K3 - An authentication or authorisation error could expose private leave details or allow an unauthorised decision. | Medium / High | Enforce backend role and ownership checks, secure cookies and CSRF protection; see [authentication sub-risks](#k3--authentication-and-authorization) and [NFR-04](#nfr-04). | Local exceptions and token expiry limits remain; see the individual risks below. |
 | <a name="k4"></a>K4 - Concurrent requests could overlap or, once balances exist, spend the same allowance twice. | Medium / High | Use transactions and employee-level locks ([D21](#d21), [QA20](#qa20), [QA39](#qa39)). | The agent verified competing reservations and restorations in [balance QA](#leave-balance-verification). Direct database writes bypass the lock protocol. |
 | <a name="k5"></a>K5 - A manager could decide a request after the employee has changed or cancelled it. | Medium / High | Require the reviewed version and return HTTP 409 on conflict ([D22](#d22), [QA24](#qa24), [QA29](#qa29)). | The cancellation race was tested, but the edit race was not. |
-| <a name="k6"></a>K6 - An incorrect holiday list could cause the application to deduct too many or too few days. | Medium / Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). | The official dates are still unverified and the feature is deferred. |
+| <a name="k6"></a>K6 - An incorrect holiday list could cause the application to deduct too many or too few days. | Medium / Medium | Verify official holiday dates and test supported years and boundaries ([QA21](#qa21), [QA22](#qa22)). | The [source comparison and failure tests](#public-holiday-verification) passed. Future amendments and the [provisional date](#d53) still require review. |
 | <a name="k7"></a>K7 - Incorrect annual allocations could give employees the wrong entitlement. | Medium / High | Verify the statutory source; document simplified eligibility and yearly allocation assumptions ([3.3](#33-assumptions), [QA38](#qa38)). | The figures were checked against a dated consolidation. Later changes and eligibility remain outside this check ([A1](#a1)). |
 | <a name="k7-1"></a>K7.1 - Initialisation could omit or double-count existing consumption. | Medium / High | Under [K7](#k7), compare stored values with persisted active durations. The agent tested upgrades, conflicting records and repeated startup ([QA49](#qa49)). | A genuine excess or mismatch needs investigation and approval, not automatic repair ([D51](#d51), [D52](#d52)). |
 | <a name="k7-2"></a>K7.2 - A request could use the wrong year or type. | Medium / High | Under [K7](#k7), use the original employee, leave type and requested year. The agent checked both years and types ([QA38](#qa38)). | Any later edit must transfer a reservation in the same transaction ([R11](#r11)). |
@@ -539,7 +618,7 @@ Related delivery controls: [K1](#k1) limits [#8](https://github.com/aspyring/lea
 | Risk (likelihood/impact) | Controls and remaining exposure | Verification |
 |---|---|---|
 | <a name="k4-1"></a>K4.1 (Medium/High)<br>A lock timeout or failed write could interrupt a change and leave data inconsistent (under [K4](#k4)) | Keep transactions short and retain the three-second command timeout. Roll back on failure, distinguish conflicts from infrastructure errors and avoid blind retries. Sustained contention can still return 500. Direct DB writes or a future writer skipping the shared employee lock can bypass overlap protection. | Implemented and verified: coordinated lock wait, timeout, injected write failure and subsequent successful requests.<br>[D21](#d21), [D29](#d29), [D33](#d33); [NFR-05](#nfr-05), [NFR-12](#nfr-12); [R5](#r5), [R18](#r18); [QA33](#qa33), [QA39](#qa39), [QA45](#qa45) |
-| <a name="k6-1"></a>K6.1 (Medium/High)<br>An incorrect weekday or business date could change the duration or reject a valid start date (related to [K6](#k6); holiday risk unchanged) | Use a pure weekday calculator, derive the Mauritius business date from a replaceable clock and reject dates that map to infinity. The app still depends on time zone data; holiday-aware counts are not delivered. | Implemented and verified: weekday, boundary, controlled-clock and persisted-date tests.<br>[D19](#d19), [D20](#d20), [D23](#d23), [D43](#d43); [FR-07](#fr-07), [NFR-07](#nfr-07); [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20); [QA16](#qa16), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| <a name="k6-1"></a>K6.1 (Medium/High)<br>An incorrect weekday or business date could change the duration or reject a valid start date (related to [K6](#k6); holiday risk unchanged) | Use a pure working-day calculator, derive the Mauritius business date from a replaceable clock and reject dates that map to infinity. The app still depends on time zone data; the [holiday tests](#public-holiday-verification) cover coincident dates, weekend exclusions and browser consistency. | Implemented and verified: weekday, boundary, controlled-clock and persisted-date tests.<br>[D19](#d19), [D20](#d20), [D23](#d23), [D43](#d43); [FR-07](#fr-07), [NFR-07](#nfr-07); [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20); [QA16](#qa16), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
 
 For [#9](https://github.com/aspyring/leave/issues/9), [K1](#k1) tracks scope pressure from neighbouring issues (see the [#18](https://github.com/aspyring/leave/issues/18) clarification below). [K10](#k10) covers drift between the tracker, this README and local guidance: the repository-level instruction/context files were absent, so the available global instructions, historical context and approved design informed delivery. No historically removed files were restored. The parent risks and ratings did not change during that work; [K5](#k5) was unverified at the end of [#9](https://github.com/aspyring/leave/issues/9).
 
@@ -613,6 +692,7 @@ These are a reusable task template, not the status of a particular issue. The as
 | 2026-12-18 | Confirmed direct browser-to-API transport, API-owned JWT cookie, CSRF checks and loopback port exposure ([D46](#d46)–[D49](#d49)); concluded system design. | Preserve separate frontend and backend without a forwarding layer; keep PostgreSQL private and make direct API QA reproducible. |
 | 2026-12-18 | Clarified [#10](#manager-requests-api) and [#16](https://github.com/aspyring/leave/issues/16) delivery order without changing [D1](#d1)–[D49](#d49). | Persist mandatory decision fields now; verify the deciding manager and time on the outcome view separately. Pending detail does not introduce [FR-10](#fr-10) history. |
 | 2026-12-19 | The candidate approved [#17](https://github.com/aspyring/leave/issues/17) with fixed years and explicit reconciliation rules ([D50](#d50), [D51](#d51), [D52](#d52)). | Initialisation and all request writers changed together so that no newly initialised balance could be bypassed by an old workflow. |
+| 2026-12-21 | The candidate checked the notices and approved [#43](https://github.com/aspyring/leave/issues/43), including [D53](#d53)–[D56](#d56). | The [implementation and checks](#public-holiday-verification) keep historical charges separate from new calculations. |
 
 ### 3.9 Requirements
 
@@ -657,9 +737,9 @@ These requirements define the planned scope, not completed functionality. The as
 #### Scope boundaries and open decisions
 
 - Email notifications and employee-specific manager leave history remain [future ideas](#future-ideas), not committed requirements. General manager decision history remains [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
-- The [assessment allocations](#a1) have a dated statutory reference. Public holiday dates and their official source remain unverified ([A3](#a3)).
-- Supported major versions are confirmed in [D24](#d24); the plan required compatible patch versions and Docker image tags to be verified and pinned during initialisation (see [QA41](#qa41)). Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected ([D19](#d19)–[D20](#d20)). Yearly allocations apply if the balance feature is delivered; holiday-year coverage applies if holiday exclusion is delivered.
-- **Balances without holidays:** Only years with seeded allocations have a balance available (2026 and 2027 only, under [D50](#d50)); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
+- The [assessment allocations](#a1) have a dated statutory reference. The [calendar](#mauritius-public-holidays) records dated notices and the outstanding moon-sighting qualification ([A3](#a3)).
+- Supported major versions are confirmed in [D24](#d24); the plan required compatible patch versions and Docker image tags to be verified and pinned during initialisation (see [QA41](#qa41)). Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected ([D19](#d19)–[D20](#d20)). Allocations and holiday coverage both apply to 2026 and 2027.
+- **Allocation coverage:** Only years with seeded allocations have a balance available (2026 and 2027 only, under [D50](#d50)); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
 - Exact test dependency versions, test commands and performance measurement workload/tools must be verified during implementation and QA. Automated API testing is Should-have; manual QA is mandatory.
 - Local performance targets are confirmed as Should-have in [NFR-11](#nfr-11); they are not a production service-level agreement. No availability percentage is specified.
 - If a feature is deferred, update the [plan changes](#38-changes-to-the-plan), [decision log](#4-decision-log), [shipped rules](#7-rules-and-assumptions) and [status and limitations](#11-status-and-limitations). Do not mark its QA as passed.
@@ -726,6 +806,10 @@ These are the choices I made or confirmed during planning and design. The dates 
 | <a name="d50"></a>D50<br>2026-12-19 | Provide Annual and Sick leave for 2026 and 2027 only. Reject new requests outside these years and stop the upgrade for unsupported history, including terminal requests.<br>**Why:** A valid date is not evidence of an entitlement. | **Alternative:** Automatically allocate future years.<br>**Effect:** Later years need explicit approval. A test-only allocation preserves the finite-date boundary check without changing application policy. | [Q14](#q14), [R17](#r17), [QA38](#qa38), [QA49](#qa49) |
 | <a name="d51"></a>D51<br>2026-12-19 | Stop initialisation if Pending and Approved days exceed the allocation. Preserve the original requests.<br>**Why:** Setting a negative result to zero would hide the excess. | **Alternative:** Increase the allocation automatically.<br>**Effect:** An exception requires separate approval and a documented employee, type and year rule in both the allocation policy and preflight, with a restart test. None is approved. | [D40](#d40), [K7.1](#k7-1), [QA49](#qa49) |
 | <a name="d52"></a>D52<br>2026-12-19 | Insert missing balances from saved usage and compare existing ones without overwriting them.<br>**Why:** Resetting a balance could conceal a faulty writer or a previous incorrect deduction. | **Alternative:** Recalculate and overwrite every row at startup.<br>**Effect:** A mismatch stops startup. Investigate its cause and obtain approval before any repair. | [R7](#r7), [K7.1](#k7-1), [QA27](#qa27), [QA49](#qa49) |
+| <a name="d53"></a>D53<br>2026-12-21 | Use the officially published provisional date of 10 March 2027 for Eid-Ul-Fitr and label it separately from the name.<br>**Why:** Omitting it would contradict the published calendar. | **Alternative:** Wait for confirmation.<br>**Effect:** Review official confirmation and apply any [correction](#mauritius-public-holidays) explicitly. | [A3](#a3), [K6](#k6), [QA21](#qa21) |
+| <a name="d54"></a>D54<br>2026-12-21 | Apply the calendar to new submissions only.<br>**Why:** Changing a saved charge could change a reservation or refund without a user action. | **Alternative:** Reprice existing requests.<br>**Effect:** Reads, reconciliation and refunds use the saved duration even after a calendar correction. | [R7](#r7), [D52](#d52), [QA19](#qa19), [QA49](#qa49) |
+| <a name="d55"></a>D55<br>2026-12-21 | If the calendar preview fails, hide both estimates and allow otherwise valid submissions.<br>**Why:** A failed preview does not establish whether the API can reserve leave. | **Alternative:** Block the form or estimate weekdays alone.<br>**Effect:** Offer retry, retain current balances and refuse to save if the server cannot verify the calendar. | [FR-09](#fr-09), [QA36](#qa36), [QA45](#qa45) |
+| <a name="d56"></a>D56<br>2026-12-21 | Combine coincident holiday names on one date.<br>**Why:** Both observances matter to the reader, but a working day can be excluded only once. | **Alternative:** Store separate events.<br>**Effect:** One date key, including both names on 1 February 2026. | [R6](#r6), [QA21](#qa21), [QA27](#qa27) |
 
 ---
 
@@ -795,7 +879,8 @@ The [planned rules](#34-proposed-rules) and [requirements](#39-requirements) inc
 | [R5](#r5), [R13](#r13), [R15](#r15), [R18](#r18), [R19](#r19) | Only the owner can cancel Pending leave. The system retains the cancelled record, releases the dates and removes it from manager review. | [Confirmation](./frontend/src/components/cancellation-dialog.tsx), [service](./backend/Leave/LeaveRequestService.cs) and PostgreSQL | [QA15](#qa15), [QA17](#qa17), [#15 evidence](#issue-15-cancellation-verification) |
 | [R14](#r14), [R18](#r18), [R19](#r19) (decisions) | The API checks the reviewed version while holding the employee lock. It saves the manager ID, timestamp, outcome and new version together. | [UI](./frontend/src/components/decision-dialog.tsx), [API](./backend/Leave/LeaveRequestService.cs) and PostgreSQL | [QA14](#qa14), [QA29](#qa29), [#14 evidence](#issue-14-manager-frontend-verification) |
 | [R3](#r3), [R4](#r4), [R7](#r7), [R17](#r17) | Each employee has 22 Annual and 15 Sick days per supported year. Submission reserves days. Approval leaves availability unchanged. Rejection or cancellation restores the original duration. | [Balance service](./backend/Leave/LeaveBalanceService.cs) and [employee display](./frontend/src/components/leave-balances.tsx) | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38), [QA49](#qa49) |
-| [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20) | The API rejects past start dates, active overlaps and ranges that span years or contain no weekdays. It uses the Mauritius business date, date-only values and UTC timestamps. Weekends are excluded; public holidays are not. | Submission API and database constraints | [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20) | The API rejects past start dates, active overlaps and ranges that span years or contain no working days. It uses the Mauritius business date, date-only values and UTC timestamps. New requests exclude weekends and [public holidays](#fr-09) once, without shortening the overlap period. | Submission API and database constraints | [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| [R9](#r9) | The [calendar](#mauritius-public-holidays) covers 2026 and 2027. The API rejects other years before checking for zero working days. | Employee calendar and submission endpoints | [QA21](#qa21), [QA22](#qa22) |
 | [R8](#r8), [R15](#r15) | Only employees can use employee endpoints, and only their own requests are returned. | API policy and owner-scoped queries | [QA5](#qa5), [QA11](#qa11) |
 | [R18](#r18), [R19](#r19) (creation) | The API locks the employee row before the final checks and saves the Pending request at version 1 in the same transaction. | Submission API and PostgreSQL | [QA1](#qa1), [QA39](#qa39) |
 
@@ -904,8 +989,8 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 |---|---|---|
 | <a name="qa19"></a>QA19 · **Pass**<br>Balance lifecycle | Inspect both seeded balances; submit, approve, reject and cancel separate requests; exceed available balance.<br>**Expected:** Correct type is reserved; approval does not deduct again; rejection/cancellation restores once; excess is rejected. | The agent verified both leave types, exact and excessive submissions and one-time restoration. [Balance evidence](#leave-balance-verification).<br>**Earlier MVP:** [FR-08](#fr-08) was deferred. No balance was available to test ([#17](https://github.com/aspyring/leave/issues/17)).<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
 | <a name="qa20"></a>QA20 · **Pass**<br>Concurrent balance changes | Submit competing requests whose total exceeds the remaining balance; repeat restoration attempt.<br>**Expected:** No overspending or duplicate restoration; persisted balance is consistent. | The agent verified competing reservations and restoration in both lock orders. [Balance evidence](#leave-balance-verification).<br>**Earlier MVP:** There were no balance operations to run concurrently ([#17](https://github.com/aspyring/leave/issues/17)).<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
-| <a name="qa21"></a>QA21 · **Not tested**<br>Public holiday | Use a range containing a seeded weekday holiday in each of 2026 and 2027; compare the seeded dates with the verified official source.<br>**Expected:** Holiday is excluded from the working-day total. | [FR-09](#fr-09) was deferred. No holiday data was available.<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
-| <a name="qa22"></a>QA22 · **Not tested**<br>Unsupported holiday year | Submit requests in 2025 and 2028 (use a controlled clock where needed).<br>**Expected:** The API rejects both requests with clear feedback. | The year restriction depends on [FR-09](#fr-09), which was deferred.<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
+| <a name="qa21"></a>QA21 · **Pass**<br>Public holiday | Use a range containing a seeded weekday holiday in each of 2026 and 2027; compare the seeded dates with the verified official source.<br>**Expected:** Holiday is excluded from the working-day total. | Originally deferred. On 21 December 2026 the [holiday checks](#public-holiday-verification) verified both years against the notices and saved charges. |
+| <a name="qa22"></a>QA22 · **Pass**<br>Unsupported holiday year | Submit requests in 2025 and 2028 (use a controlled clock where needed).<br>**Expected:** The API rejects both requests with clear feedback. | Originally deferred. On 21 December 2026 the [holiday checks](#public-holiday-verification) verified both unsupported years with a controlled clock. |
 | <a name="qa23"></a>QA23 · **Not tested**<br>Pending edits | Edit own pending request dates/type; attempt edit of another owner or terminal request.<br>**Expected:** Only valid owner edits succeed; any reservation is adjusted correctly. | [FR-11](#fr-11) was deferred. Employees cannot edit requests.<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
 | <a name="qa24"></a>QA24 · **Partial**<br>Invalid or stale edit | Submit an invalid edit; if editing is delivered, race an edit against a decision using stale request details.<br>**Expected:** An invalid edit leaves all stored data unchanged. A stale decision returns HTTP 409, leaves the request unchanged and prompts a fresh review. | The stale-decision tests passed and the browser recovered after cancellation. Neither editing nor an edit competing with a decision was tested ([FR-11](#fr-11)).<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa25"></a>QA25 · **Not tested**<br>Half days | Submit AM and PM on one working date; duplicate AM; overlap a full day; try a multi-date or non-working-day half day.<br>**Expected:** Valid halves count as 0.5; invalid combinations are blocked. | [FR-12](#fr-12) was deferred. Half days are not available.<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
@@ -929,7 +1014,7 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 |---|---|---|
 | <a name="qa34"></a>QA34 · **Pass**<br>Session lifecycle and cookie policy | Check sign-in, cookie flags, expiry, sign-out and storage using the [session procedure](#session-procedure).<br>**Expected:** Only the API manages the session. A reload retains a valid session, and an expired or cleared session requires sign-in. The JWT must not be exposed. | Local cookie and storage checks, direct login, expiry, logout, cache prevention and HTTPS test-host checks passed. No deployed site was tested.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa35"></a>QA35 · **Pass**<br>Credentialed CORS and CSRF | Follow the [origin and header procedure](#origin-and-header-procedure) through the browser and direct API calls.<br>**Expected:** Only trusted, correctly formed changes succeed. Invalid unsafe requests return 403 without changing state. | The API accepted the configured origin during preflight and allowed valid changes with the required header. Invalid origin or header combinations were rejected without changing the data. GET and the unsupported HEAD request left the list unchanged. Automated tests covered all write paths.<br>[Agent regression](#mandatory-mvp-regression) |
-| <a name="qa36"></a>QA36 · **Pass**<br>Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range.<br>**Expected:** API rejects each request; no request or balance change is persisted. | The browser and API rejected weekend-only dates without saving a request. The holiday-only case was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
+| <a name="qa36"></a>QA36 · **Pass**<br>Zero working days | Submit a weekend-only range; if holidays are delivered, submit a holiday-only range.<br>**Expected:** API rejects each request; no request or balance change is persisted. | The browser and API rejected weekend-only dates without saving a request. The initially deferred holiday-only case [passed on 21 December 2026](#public-holiday-verification).<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa37"></a>QA37 · **Pass**<br>Cross-year request | Submit a range from December 2026 to January 2027 using a controlled date before the start; repeat for an edit if delivered.<br>**Expected:** Clear rejection; no request or balance change is persisted. | Both the controlled backend test and the direct December 2026 to January 2027 submission rejected the range without saving it. Editing was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa38"></a>QA38 · **Pass**<br>Yearly balance isolation | With balances delivered, inspect both years and types; submit, approve, reject and cancel requests in each year; rerun seeding. If editing is delivered, move a pending request to another supported year and test insufficient destination balance.<br>**Expected:** Only the relevant allocation changes; no carry-over or duplicate seed; a valid edit transfers the reservation atomically and an invalid edit leaves both allocations unchanged. | The agent verified both types and years through decisions, cancellation and restart. Editing is not delivered. [Balance evidence](#leave-balance-verification).<br>**Earlier MVP:** Yearly allocations were not implemented ([#17](https://github.com/aspyring/leave/issues/17)).<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
 | <a name="qa49"></a>QA49 · **Pass**<br>Existing MVP balance initialisation and reconciliation | Upgrade a dummy MVP database with mixed statuses. Restart with missing, inconsistent, unsupported and excessive records.<br>**Expected:** Preserve history, count active durations once, create missing rows and report conflicts without silent repair. | The agent verified six [upgrade cases](./backend.tests/LeaveBalanceUpgradeTests.cs) and [concurrent initialisation](./backend.tests/LeaveBalanceConcurrencyTests.cs). The normal database was not inspected or upgraded. |
@@ -1003,7 +1088,8 @@ The agent tested the implementation at the revision above. GitHub issue links id
 | [FR-04](#fr-04) | ManagerLeaveController, shared queue and decision dialog [#10](https://github.com/aspyring/leave/issues/10), [#14](https://github.com/aspyring/leave/issues/14) | [R1](#r1), [R8](#r8), [R12](#r12), [R18](#r18), [R19](#r19), [D3](#d3), [D21](#d21), [D22](#d22) | Verified [QA2](#qa2), [QA3](#qa3), [QA4](#qa4), [QA8](#qa8), [QA12](#qa12), [QA29](#qa29), [QA47](#qa47); [K5](#k5): only the pending queue was available. |
 | [FR-05](#fr-05) | Decision validation, request columns and shared details [#10](https://github.com/aspyring/leave/issues/10), [#14](https://github.com/aspyring/leave/issues/14), [#16](https://github.com/aspyring/leave/issues/16) | [R2](#r2), [R14](#r14), [R20](#r20), [D23](#d23), [D39](#d39) | Verified [QA3](#qa3), [QA13](#qa13), [QA14](#qa14); [K5](#k5): the confirmation is not a permanent history. |
 | [FR-06](#fr-06) | Owner cancel endpoint and confirmation [#15](https://github.com/aspyring/leave/issues/15) | [R13](#r13), [R15](#r15), [R18](#r18), [R19](#r19), [D21](#d21), [D22](#d22) | Verified [QA15](#qa15), [QA17](#qa17), [QA47](#qa47); [K4](#k4) and [K5](#k5): balances cannot yet be restored. |
-| [FR-07](#fr-07) | LeaveCalculator, service validation, working-days preview [#9](https://github.com/aspyring/leave/issues/9), [#13](https://github.com/aspyring/leave/issues/13), [#18](https://github.com/aspyring/leave/issues/18) | [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20), [D19](#d19), [D20](#d20), [D23](#d23), [D41](#d41), [D43](#d43) | Verified [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40); [K6.1](#k6-1): holidays are not yet excluded. |
+| [FR-07](#fr-07) | LeaveCalculator, service validation, working-days preview [#9](https://github.com/aspyring/leave/issues/9), [#13](https://github.com/aspyring/leave/issues/13), [#18](https://github.com/aspyring/leave/issues/18) | [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20), [D19](#d19), [D20](#d20), [D23](#d23), [D41](#d41), [D43](#d43) | Verified [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40); [K6.1](#k6-1): see the subsequent [holiday checks](#public-holiday-verification). |
+| [FR-09](#fr-09) | [#43](https://github.com/aspyring/leave/issues/43): [seed](./backend/Data/PublicHolidaySeed.cs), [request service](./backend/Leave/LeaveRequestService.cs), [calculator](./backend/Leave/LeaveCalculator.cs) and [form](./frontend/src/components/leave-form.tsx) | [R6](#r6), [R9](#r9), [D18](#d18), [D53](#d53)–[D56](#d56) | [QA21](#qa21), [QA22](#qa22), [QA36](#qa36); [calendar evidence and remaining risk](#public-holiday-verification). |
 | [NFR-01](#nfr-01) | Browser API client, three workflow controllers, services, EF [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#8](https://github.com/aspyring/leave/issues/8), [#9](https://github.com/aspyring/leave/issues/9), [#10](https://github.com/aspyring/leave/issues/10), [#12](https://github.com/aspyring/leave/issues/12), [#13](https://github.com/aspyring/leave/issues/13), [#14](https://github.com/aspyring/leave/issues/14) | [R18](#r18), [D1](#d1), [D26](#d26), [D42](#d42), [D43](#d43), [D44](#d44), [D45](#d45), [D46](#d46) | Verified [QA1](#qa1), [QA2](#qa2), [QA3](#qa3), [QA9](#qa9), [QA42](#qa42); [K10](#k10): optional services were absent. |
 | [NFR-02](#nfr-02) | Dockerfiles, Compose, migration, DatabaseSeed, locks [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#8](https://github.com/aspyring/leave/issues/8) | [D24](#d24), [D25](#d25), [D49](#d49) | Verified [QA26](#qa26), [QA27](#qa27), [QA41](#qa41); [K2](#k2): repeat on the final revision. |
 | [NFR-03](#nfr-03) | Named PostgreSQL volume [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#10](https://github.com/aspyring/leave/issues/10), [#15](https://github.com/aspyring/leave/issues/15), [#16](https://github.com/aspyring/leave/issues/16) | [R14](#r14), [D39](#d39) | Verified [QA9](#qa9); [K2](#k2): volume deletion and backups were not tested. |
@@ -1349,6 +1435,26 @@ Sick leave remained at 15 days. PostgreSQL showed eight balances and four reques
 
 **Persistence and recovery ([QA9](#qa9), [QA49](#qa49)).** In the isolated Compose project `leave-qa17-b941`, the ordered full-row comparison of users, requests and balances gave the same checksum (`06140336a9043ec06b135aba08c14bd1`) after rebuilding the backend, restarting it, restarting the stack, recreating containers with the same volume and restoring a custom-format dump into an empty test database. The [read-only report](./docs/balance-preflight.sql) returned eight consistent rows, then eight missing rows on a separate copy with only the core tables. On a deliberately altered restored copy it flagged a 2028 Rejected request, 23 days used against 22 and an inconsistent remaining value. The agent verified project ownership before removing the temporary containers, network, application images, test volume and configuration. The [existing database procedure](#upgrading-an-existing-database) remains unexecuted on the candidate's installation.
 
+### Public holiday verification
+
+**21 December 2026 · Agent checks for [#43](https://github.com/aspyring/leave/issues/43).** Both dependencies, [#17](https://github.com/aspyring/leave/issues/17) and [#18](https://github.com/aspyring/leave/issues/18), were closed. [#39](https://github.com/aspyring/leave/issues/39) remains separate. These results extend, rather than replace, the earlier weekend and balance evidence.
+
+**Regression.** The [documented commands](#tests) on [upstream main at the start](https://github.com/aspyring/leave/commit/e9df57ae979125a03a249766e68a601427ff2255) passed 193 backend and 26 frontend tests. The final backend run passed 213 tests. The first frontend run after implementation passed 35 tests. After the [validation-order fix](#b12), all 36 frontend tests passed. Neither final run had failures or skips. The Release build with XML generation had no warnings or errors. Both XML files parsed successfully (272 API and 224 test members). EF reported no pending model changes. ESLint with zero warnings, strict type checking, the Next.js production build and the isolated Compose builds passed. Existing exact-balance and concurrency fixtures were extended to retain their original charges, not given weaker assertions.
+
+**Calendar and validation ([QA21](#qa21), [QA22](#qa22), [QA36](#qa36)).** The [schema tests](./backend.tests/PublicHolidaySchemaTests.cs) checked date sets, duplicate keys, missing and blank names, repeat seeding and conflicting data. Ordered SQL rows matched the [notices](#mauritius-public-holidays), including both names on 1 February. The [startup conflict diagnostic](#b11) now identifies the calendar without exposing or changing the row. All three schema checks passed on retest. The [controlled-clock tests](./backend.tests/PublicHolidaySubmissionTests.cs) charged one day for 15–16 September 2026, two for 6–10 November 2026 and one for 5–7 September 2027. They refused 10 March and 29 October–2 November 2027. With the clock set to 1 January 2025, both 4 January 2025 and 1 January 2028 returned the supported-year error before the weekend error. Cross-year validation still came first.
+
+**Integrity ([QA19](#qa19), [QA20](#qa20), [QA27](#qa27), [QA49](#qa49)).** The [upgrade test](./backend.tests/PublicHolidayUpgradeTests.cs) began at the balance migration. All five historical rows across four statuses and the original entitlement matched after upgrade and after rebuilding a missing balance. Cancellation and rejection each returned three saved days, not two recalculated days, leaving 21 Annual days after the Approved charge. [Exact-balance tests](./backend.tests/LeaveBalanceLifecycleTests.cs) exercised both categories. [Coordinated PostgreSQL writers](./backend.tests/LeaveBalanceConcurrencyTests.cs) sharing only Independence Day returned 201 then 409. Trigger failures rolled back writes. The [endpoint tests](./backend.tests/PublicHolidayApiTests.cs) removed one date, removed a year, changed a name, substituted a date without changing the count and made the table unavailable. In each case GET and submission returned 500 with no new request or balance change.
+
+**Browser and HTTP checks.** The isolated project `leave-issue43-qa` used loopback ports 13243/18243, synthetic accounts and a private PostgreSQL volume. Playwright used separate Chromium contexts in the Los Angeles time zone. Christmas stayed on 25 December. For 11–15 March 2027 the preview showed two days and 22 → 20 Annual days. Enter sent only the type and dates. History, detail and the saved charge agreed. Approval kept the charge, rejection returned one day for 5–7 September, and cancellation returned two for 6–8 April. The first script closed pages before confirming writes. SQL showed Pending, so the agent waited for HTTP outcomes and checked persisted states rather than relying on dialog text.
+
+The [provisional annotation](./docs/evidence/holiday-provisional.png) and weekend explanation were visible. A delayed prior-year response did not replace the new preview. A holiday-only submission focused the invalid end date. At 768 pixels there was no horizontal overflow. Blocking the calendar GET [hid both estimates](./docs/evidence/holiday-unavailable.png) but retained the actual balance. Keyboard retry restored both estimates; with the GET blocked again, the API accepted the valid April request. These samples do not complete the wider [QA44](#qa44) accessibility review.
+
+Direct HTTP checks returned 401 anonymously, 403 for a manager and 400 for absent, malformed and unsupported years. Both calendars were ordered and marked `no-store`. Missing CSRF protection and a wrong origin returned 403, a foreign request returned 404, and a supplied duration, insufficient balance, holiday-only or cross-year dates returned 400. Employee 2 reserved one day for 11–12 March 2027 and two for 24–28 December 2026. The shared holiday produced 409 on a competing request.
+
+**Persistence ([QA9](#qa9), [K7.1](#k7-1)).** A synthetic five-day historical reservation for 28 October–3 November 2027 displayed as five in both roles while a new preview showed two. Independent SQL found zero mismatches across eight balances using saved Pending and Approved consumption. Ordered full-row checksums for six requests (`e8e023cd76b9306648703078ea13d55e`), eight balances (`7fb5a5e02cbe440ee039af45f7c6e5c4`) and 31 calendar dates (`42fc9e1f78c2254f731fc5fd86d93c95`) matched after restart, forced container recreation with the same volume and a custom-format dump restored into a separate empty test database. The [preflight report](./docs/balance-preflight.sql) returned eight consistent rows. The candidate’s database was not accessed or upgraded. Future official corrections remain a [calendar risk](#k6).
+
+**Final review.** The agent compared all 31 dates, weekdays and names in this report with the isolated PostgreSQL rows. The checksums above still matched after the final frontend rebuild and browser retest. After checking project labels and the mounted volume, the agent removed the three QA containers, project network, two application images and the dedicated test volume. The [existing installation procedure](#upgrading-an-existing-database) restores the previously missing setup section; no development upgrade was performed.
+
 ## 10. Defects, fixes and retests
 
 The agent did not reproduce any new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. Missing self-review evidence and incomplete handover records are disclosed in [section 8](#8-task-tracking-and-evidence) and [section 11](#11-status-and-limitations), not counted as product fixes.
@@ -1365,6 +1471,8 @@ The agent did not reproduce any new defect in the mandatory workflow at [74b97ea
 | <a name="b8"></a>B8<br>[QA44](#qa44) | Reject trigger text contrast measured 4.01:1 normally and 3.31:1 on hover; the 1 px label gap let the textarea focus outline touch the text. | Use darker rose text and a block label ([`0b5a689`](https://github.com/aspyring/leave/commit/0b5a689)).<br>**Retest:** Chrome computed colours composited in canvas: 8.00:1 normally, 6.68:1 on hover. Gap 8 px; keyboard focus and both journeys retested. | Fixed and retested |
 | <a name="b9"></a>B9<br>[QA47](#qa47) | After a lost response, recovery said an already cancelled request could not be cancelled. | Report the saved Cancelled status and that no further action is needed ([`14b476e`](https://github.com/aspyring/leave/commit/14b476e)).<br>**Retest:** The agent discarded the response for `#8` after the database committed the cancellation. A fresh GET showed the corrected message. | Fixed and retested |
 | <a name="b10"></a>B10<br>[QA47](#qa47) | At zero availability, a request for one day displayed “1 days”. | The API now formats each amount independently. The agent checked the lifecycle assertion and browser response: “Requested: 1 day. Available: 0 days.” See [balance evidence](#leave-balance-verification). | Fixed and retested |
+| <a name="b11"></a>B11<br>[QA27](#qa27) | With a conflicting holiday name, startup stopped but the generic database error suggested checking connectivity. | Report a calendar conflict without printing the stored value. The [restart test](./backend.tests/PublicHolidaySchemaTests.cs) verified the specific message and the unchanged row. | Fixed and retested |
+| <a name="b12"></a>B12<br>[QA22](#qa22), [QA36](#qa36) | For Saturday 1 January 2028 the form reported no working days, while the API rejected the unsupported year. | Both [preview and submission](./frontend/src/components/leave-form.tsx) now check coverage after date bounds but before weekends. The [regression test](./frontend/working-days.test.mjs) passed. Chromium showed the year error and focused the start date for 1 and 3 January 2028. Sunday 7 March 2027 still focused the end date with the zero-day error. | Fixed and retested |
 
 ---
 
@@ -1380,10 +1488,11 @@ The local checks covered submission, approval, rejection, cancellation and retri
 | Frontend screens | Core workflow verified locally | [Employee](#issue-13-employee-frontend-verification) and [manager](#issue-14-manager-frontend-verification) views. [Cancellation](#issue-15-cancellation-verification) verified. [Decision metadata](#issue-16-decision-metadata-verification) verified. [Working-day consistency](#issue-18-working-day-consistency) verified. [Balances](#leave-balance-verification) verified for [#17](https://github.com/aspyring/leave/issues/17). |
 | Docker Compose startup | Verified locally | Clean clone verified on default loopback ports; see [setup evidence](#clean-checkout-verification). |
 | Migrations and sample data | Verified locally | [Balance migration and reconciliation](#leave-balance-verification), core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
+| Public holidays | Verified locally | [Both years, API, browser and upgrade evidence](#public-holiday-verification). Eid-Ul-Fitr in 2027 is [provisional](#d53). |
 
 **Scope and evidence to reconcile before submission**
 
-- The planning answers describe the intended product. The application counts weekdays and tracks balances, but does not deduct holidays, support half days or allow editing. The manager sees a decision confirmation, not a searchable history. See [FR-08](#fr-08), [FR-09](#fr-09), [FR-10](#fr-10), [FR-11](#fr-11) and [FR-12](#fr-12).
+- The planning answers describe the intended product. The application excludes weekends and public holidays from new leave charges and tracks balances, but does not support half days or editing. The manager sees a decision confirmation, not a searchable history. See [FR-08](#fr-08), [FR-09](#fr-09), [FR-10](#fr-10), [FR-11](#fr-11) and [FR-12](#fr-12).
 - [NFR-10](#nfr-10) and [D33](#d33) describe manual frontend QA. Later evidence also records temporary Playwright automation and automated calculation tests. These supplement rather than replace the candidate’s manual checks.
 - The original result definitions do not list **Partial**, although [QA24](#qa24), [QA31](#qa31), [QA32](#qa32) and [QA44](#qa44) use it. Their observations identify the remaining checks. No result has been reclassified. The original change log describes planning decisions, not a dated deferral for every optional feature. The matrix links to scope and current limitations instead.
 - [QA40](#qa40) was partial in the earlier decision check and passed in the later regression using separate controlled clocks. That is not evidence of a single synchronised browser and server run.
@@ -1397,7 +1506,7 @@ The local checks covered submission, approval, rejection, cancellation and retri
 - Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). Session restoration, employee request creation and manager reads and decisions check whether the account still has the expected role. The check does not lock the manager row, so a role change outside the application can still occur before the transaction commits. Employee reads still trust a validated role claim until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
 - The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
 - General manager decision history is Should-have; employee-specific history and email notifications are deferred ideas. See [future ideas](#future-ideas).
-- **A lost decision response.** If the connection drops just after a manager approves a request, it may disappear from the queue. The queue alone cannot tell the manager whether it was approved, rejected or cancelled. I would not treat an empty queue as proof of approval. A draft rejection reason is held in memory and is lost on reload, session loss or a version change. Public holidays, editing and half days are not implemented.
+- **A lost decision response.** If the connection drops just after a manager approves a request, it may disappear from the queue. The queue alone cannot tell the manager whether it was approved, rejected or cancelled. I would not treat an empty queue as proof of approval. A draft rejection reason is held in memory and is lost on reload, session loss or a version change. Editing and half days are not implemented.
 
 ### Submission readiness
 
@@ -1450,6 +1559,8 @@ Actual hours have not been entered. Use the clock-in and clock-out log, includin
 | README and handover | TODO |
 | **Total** | TODO |
 
+The agent’s implementation and verification of [#43](https://github.com/aspyring/leave/issues/43) on 21 December 2026 are not candidate hours. No candidate duration was supplied for this change.
+
 ### AI tools used
 
 I used ChatGPT Astra to help organise the requirements and compare options. Codex helped implement the application, write tests, run checks and edit this report. I’ve separated [my manual checks](#candidate-performed-manual-qa) from the [agent’s regression](#mandatory-mvp-regression) so that it is clear who verified what.
@@ -1471,6 +1582,7 @@ The table records each contribution at the time it was made. A pending review re
 | Codex ([#18](https://github.com/aspyring/leave/issues/18)) | Implemented date assessment, tests, preview and saved confirmation; ran isolated browser, API and SQL checks. | [Evidence](#issue-18-working-day-consistency). Context7 unavailable. Human effort not supplied; candidate review pending. |
 | Codex (documentation review) | Edited the report, linked project records and helped express the reasoning behind my recorded decisions in the first person. | Documentation checks only. This edit adds no application test results or candidate hours. |
 | Codex ([#17](https://github.com/aspyring/leave/issues/17)) | Checked the Ministry consolidation, implemented the migration, reconciliation, request changes and employee interface, and prepared the read-only upgrade report. | The agent ran the [balance checks](#leave-balance-verification). Candidate approval of the plan is not a candidate test or a review of the final code. |
+| Codex ([#43](https://github.com/aspyring/leave/issues/43)) | Researched the government notices, implemented the calendar and preview, and updated tests and this report. Context7 was unavailable; the agent consulted official EF Core and React documentation. | The candidate independently checked the two calendars and additional-day communiqué and approved the decisions. The [verification](#public-holiday-verification) was agent-executed; candidate code review remains separate. |
 
 ---
 
@@ -1539,7 +1651,7 @@ flowchart LR
 
 - [UC-01](#uc-01) (sign in) is accessible without an authenticated session. Guests can open the login page and submit credentials; valid credentials establish a session and determine the dashboard from the stored Employee or Manager role. Invalid credentials leave the user unauthenticated. No Guest role is stored in the database. [UC-02](#uc-02) (sign out) is available to authenticated employees and managers; signing out or session expiry returns the browser to the unauthenticated state. See [FR-01](#fr-01), [QA6](#qa6), [QA10](#qa10) and [QA34](#qa34).
 - All protected use cases require a valid authenticated session; the API enforces role and ownership independently of the UI ([NFR-04](#nfr-04)). Guests cannot access protected pages or API resources. A valid session is a precondition, not an action repeated inside every use case. Managers cannot submit leave or edit/cancel an employee's request; employees cannot review the manager queue, decide requests or view another employee's records.
-- Submission and editing apply the date, overlap and working-day rules in [FR-07](#fr-07). If delivered, [FR-09](#fr-09) (public holiday exclusion; Should) is part of the automatic day calculation, and [FR-12](#fr-12) (half days; Could) is a request-form option, not an independent user goal. Editing remains conditional on [FR-11](#fr-11). Balance validation, reservation and restoration are internal behaviour of the relevant use cases under [FR-08](#fr-08).
+- Submission and editing apply the date, overlap and working-day rules in [FR-07](#fr-07). [FR-09](#fr-09) (public holiday exclusion; Should) is part of the automatic day calculation, and [FR-12](#fr-12) (half days; Could) is a request-form option, not an independent user goal. Editing remains conditional on [FR-11](#fr-11). Balance validation, reservation and restoration are internal behaviour of the relevant use cases under [FR-08](#fr-08).
 - Approval and rejection are distinct user goals. Rejection reason and decision metadata are mandatory parts of the corresponding successful decision, not standalone use cases. Decisions, cancellation and edits are permitted only while Pending; request versions, transactions and employee-level locks protect state and integrity ([NFR-05](#nfr-05)). A stale decision requires a fresh review. Terminal outcomes remain final.
 - The UI provides confirmation dialogs for terminal actions, inline validation, loading/empty states and persistent errors as specified in [NFR-06](#nfr-06). A failed action does not imply a saved change.
 - Email notifications ([IDEA-01](#idea-01)) and employee-specific manager leave history ([IDEA-02](#idea-02)) remain [future ideas](#future-ideas) and are deliberately excluded from the diagram. No administrator, payroll system or external holiday API is assumed.
@@ -1548,7 +1660,7 @@ Keep this model consistent with the [requirements](#39-requirements), [journey](
 
 ### 13.2 Entity relationship diagram
 
-**Relational model - candidate-approved design choices.** The [balance migration](./backend/Data/Migrations/20261219004915_AddLeaveBalances.cs) now implements the balance table. Public holidays remain a design proposal. The model covers the agreed scope, including the optional balance and holiday features, without requiring those features for the core workflow. See the [use cases](#131-use-case-diagram), [business rules](#34-proposed-rules) and [requirements](#39-requirements).
+**Relational model - candidate-approved design choices.** The [balance migration](./backend/Data/Migrations/20261219004915_AddLeaveBalances.cs) now implements the balance table. The [holiday migration](./backend/Data/Migrations/20261220231420_AddPublicHolidays.cs) implements the shared calendar. See the [use cases](#131-use-case-diagram), [business rules](#34-proposed-rules) and [requirements](#39-requirements).
 
 ```mermaid
 erDiagram
@@ -1597,7 +1709,7 @@ erDiagram
     }
 ```
 
-The diagram shows physical foreign keys only. The holiday calendar is consulted by date range, so it has no foreign key to a request. A request's corresponding balance is found by employee, leave type and the year of its start date; there is no separate balance identifier on the request. The [balance service](./backend/Leave/LeaveBalanceService.cs) validates the matching allocation under the employee lock and updates it in the request transaction ([FR-08](#fr-08)). Solid identifying relationships form part of the balance's composite primary key; dashed relationships are non-identifying. The two relationships between users and requests have distinct meanings.
+The diagram shows physical foreign keys only. The holiday calendar is checked in one read and filtered by year and date range, so it has no foreign key to a request. A request's corresponding balance is found by employee, leave type and the year of its start date; there is no separate balance identifier on the request. The [balance service](./backend/Leave/LeaveBalanceService.cs) validates the matching allocation under the employee lock and updates it in the request transaction ([FR-08](#fr-08)). Solid identifying relationships form part of the balance's composite primary key; dashed relationships are non-identifying. The two relationships between users and requests have distinct meanings.
 
 #### Entity responsibilities and keys
 
@@ -1607,7 +1719,7 @@ The diagram shows physical foreign keys only. The holiday calendar is consulted 
 | `leave_types` | Seeded reference data: stable codes `Annual` and `Sick`, with readable names. No administrative leave-type management. | Must | [FR-02](#fr-02), [FR-08](#fr-08) (conditional balance) |
 | `leave_requests` | One row per request, including owner, type, date range, calculated duration, status, final decision metadata, timestamps and version. Retain terminal rows. | Must; half-day behaviour is Could | [FR-02](#fr-02), [FR-03](#fr-03), [FR-04](#fr-04), [FR-05](#fr-05), [FR-06](#fr-06), [FR-07](#fr-07), [FR-10](#fr-10), [FR-11](#fr-11), [FR-12](#fr-12), [NFR-05](#nfr-05) |
 | `leave_balances` | Composite primary key `(employee_id, leave_type_code, calendar_year)`; initial allocation and available balance stored as exact decimals. | Should ([FR-08](#fr-08)) | [FR-08](#fr-08), [D20](#d20) |
-| `public_holidays` | One row per official holiday date, with its name; dates for 2026 and 2027, subject to source verification. | Should ([FR-09](#fr-09)) | [FR-09](#fr-09), [D18](#d18) |
+| `public_holidays` | One row per official holiday date, with its name; dates for 2026 and 2027, [checked against the notices](#mauritius-public-holidays). | Should ([FR-09](#fr-09)) | [FR-09](#fr-09), [D18](#d18) |
 
 All fields shown are required except the three decision-related fields explicitly marked nullable. `decimal` denotes PostgreSQL `numeric(5,1)` / C# `decimal`, not floating-point arithmetic. `date` maps to C# `DateOnly`; `timestamptz` stores UTC instants.
 
@@ -1632,7 +1744,7 @@ A foreign key confirms that the referenced user exists. It cannot tell whether t
 | Area | Proposed enforcement | Representative QA |
 |---|---|---|
 | Accounts and references | Primary keys, unique canonical email, required fields, role check; foreign keys from requests and balances to users/types, with restrictive deletion; API enforces roles and ownership. | [QA4](#qa4), [QA5](#qa5), [QA10](#qa10), [QA11](#qa11), [QA27](#qa27), [QA28](#qa28) |
-| Request dates and duration | Database checks: end date is not before start date, dates share a year, duration is positive and in 0.5-day increments; `day_part` in `FullDay`, `Morning`, `Afternoon`. A half day has identical dates and duration 0.5; full-day duration is a whole number. API computes working days, rejects past start and zero working days, and validates holiday coverage if enabled. Without half days, only FullDay is accepted. | [QA7](#qa7), [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA22](#qa22), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
+| Request dates and duration | Database checks: end date is not before start date, dates share a year, duration is positive and in 0.5-day increments; `day_part` in `FullDay`, `Morning`, `Afternoon`. A half day has identical dates and duration 0.5; full-day duration is a whole number. API computes working days, rejects past start and zero working days, and validates holiday coverage. Without half days, only FullDay is accepted. | [QA7](#qa7), [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA22](#qa22), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
 | Decision consistency | Status check permits `Pending`, `Approved`, `Rejected`, `Cancelled`. Approved/Rejected require both decision fields; Pending/Cancelled require both to be null. Only Rejected has a non-blank rejection reason; other statuses have null reason. API enforces allowed transitions, manager role and immutable terminal outcomes. | [QA2](#qa2), [QA3](#qa3), [QA8](#qa8), [QA13](#qa13), [QA14](#qa14), [QA15](#qa15), [QA29](#qa29) |
 | Balance integrity | Composite primary key prevents duplicate employee/type/year allocations. Check allocated and remaining values are non-negative half-day increments and remaining does not exceed allocated. Supported years are 2026/2027; seed only employees. API coordinates reservation and restoration. | [QA19](#qa19), [QA20](#qa20), [QA27](#qa27), [QA38](#qa38) |
 | Concurrency and active overlaps | Version starts at 1 and remains positive; increment after successful mutations. Service obtains the employee row lock before querying authoritative state, checking overlaps and modifying records in one transaction. Stale manager versions return 409. | [QA17](#qa17), [QA20](#qa20), [QA24](#qa24), [QA25](#qa25), [QA29](#qa29), [QA39](#qa39) |
@@ -1656,7 +1768,7 @@ If a supported row is missing during a write, the same calculation runs before c
 
 **Decisions.** Store the final manager, timestamp and rejection reason (if applicable) directly on the request. There is at most one decision; the proposed general decision history would read Approved/Rejected rows. Keep Cancelled rows for the employee's own history. `updated_at` records the latest mutation, not a separate cancellation audit trail. No separate decisions, audit events, session, role or team tables are necessary for the current fixed-role, JWT-based scope. Full edit history and per-employee manager history are not being introduced.
 
-The balance service restores the saved duration, not a new calculation. Future holiday exclusions must not silently change old reservations. The current API accepts only `FullDay` requests; decimal storage does not enable half-day submissions.
+The balance service restores the saved duration, not a new calculation. Holiday exclusions never reprice old reservations ([D54](#d54)). The current API accepts only `FullDay` requests; decimal storage does not enable half-day submissions.
 
 **Approval and implementation boundary:** the candidate confirmed generated bigint IDs, email login, a separate leave-type reference table, decision metadata on the request, stored allocated and remaining days, and inclusive calendar-range overlap checks. The original design review did not execute migrations. The [later checks](#leave-balance-verification) cover the mapping and migration in PostgreSQL.
 
@@ -1681,6 +1793,7 @@ classDiagram
         +CancelRequest()
         +EditRequest()
         +GetOwnBalances()
+        +GetPublicHolidays()
     }
     class ManagerLeaveController {
         +ListPending()
@@ -1701,6 +1814,7 @@ classDiagram
     }
     class LeaveRequestService {
         +CreateAsync()
+        +ReadHolidaysAsync()
         +ListOwnAsync()
         +GetOwnAsync()
         +CancelAsync()
@@ -1711,8 +1825,8 @@ classDiagram
         +ListDecidedAsync()
     }
     class LeaveCalculator {
-        +CalculateDays()
-        +Overlaps()
+        +CountWorkingDays(start, end, holidays)
+        +Intersects(start, end)
     }
     class LeaveBalanceService {
         +GetOwnBalancesAsync()
@@ -1745,7 +1859,7 @@ classDiagram
     LeaveBalanceService ..> AppDbContext
 ```
 
-`LeaveBalanceService` and its controller operation implement [FR-08](#fr-08). `EditRequest`/`EditAsync` are conditional on [FR-11](#fr-11); `ListDecided`/`ListDecidedAsync` on [FR-10](#fr-10). Holiday exclusion and half-day handling are conditional on [FR-09](#fr-09) and [FR-12](#fr-12) respectively. Dependencies are shown with dashed arrows; they are not ownership or inheritance relationships. `PasswordHasher<User>` and `TimeProvider` are framework types, not custom implementations. The authentication controller's sign-out operation represents the session boundary; ASP.NET Core clears the matching cookie directly as confirmed in [D47](#d47). No JWT revocation or server-side session table is implied.
+`LeaveBalanceService` and its controller operation implement [FR-08](#fr-08). `EditRequest`/`EditAsync` are conditional on [FR-11](#fr-11); `ListDecided`/`ListDecidedAsync` on [FR-10](#fr-10). The calendar read and submission share [FR-09](#fr-09) validation. Half days remain conditional on [FR-12](#fr-12). Dependencies are shown with dashed arrows; they are not ownership or inheritance relationships. `PasswordHasher<User>` and `TimeProvider` are framework types, not custom implementations. The authentication controller's sign-out operation represents the session boundary; ASP.NET Core clears the matching cookie directly as confirmed in [D47](#d47). No JWT revocation or server-side session table is implied.
 
 #### Domain entity classes
 
@@ -1797,7 +1911,7 @@ classDiagram
     LeaveType "1" -- "0..*" LeaveBalance : classifies
 ```
 
-This entity view maps one-to-one to the ER model; the two User associations have different meanings and require backend role checks. `RejectionReason` is nullable except on rejection. `DateTime` timestamps are UTC; `DateOnly` avoids leave-date time zone shifts. `UserRole`, `DayPart` and `LeaveStatus` are proposed C# enums mapped to the approved database string values (not additional tables). Leave type remains a separate reference entity, not an enum-only schema. Optional `LeaveBalance` and `PublicHoliday` entities are included only if their respective features are delivered; the holiday calendar has no direct foreign key to requests.
+This entity view maps one-to-one to the ER model; the two User associations have different meanings and require backend role checks. `RejectionReason` is nullable except on rejection. `DateTime` timestamps are UTC; `DateOnly` avoids leave-date time zone shifts. `UserRole`, `DayPart` and `LeaveStatus` are proposed C# enums mapped to the approved database string values (not additional tables). Leave type remains a separate reference entity, not an enum-only schema. Both `LeaveBalance` and `PublicHoliday` are implemented; the holiday calendar has no direct foreign key to requests.
 
 #### Class responsibilities and verification
 
@@ -1807,7 +1921,7 @@ This entity view maps one-to-one to the ER model; the two User associations have
 | `EmployeeLeaveController` | Employee-only HTTP actions; obtain identity from authenticated claims, map input/output DTOs and return appropriate status codes. Never trust an employee ID supplied by a client as proof of ownership. | [QA1](#qa1), [QA5](#qa5), [QA11](#qa11), [QA15](#qa15), [QA23](#qa23) |
 | `ManagerLeaveController` | Manager-only queue, detail and decision actions; optional decided history. Forward reviewed version and reason to the service. | [QA2](#qa2), [QA3](#qa3), [QA4](#qa4), [QA12](#qa12), [QA13](#qa13), [QA29](#qa29) |
 | `LeaveRequestService` | Shared business rules, role/ownership scoping, terminal state checks, request creation, cancellation, decisions and reads (editing is deferred); own transaction and employee-level row lock for every mutation. | [QA8](#qa8), [QA14](#qa14), [QA17](#qa17), [QA24](#qa24), [QA39](#qa39), [QA42](#qa42) |
-| `LeaveCalculator` | Pure calculation of working-day duration and inclusive date/half-day overlap; accepts holiday dates loaded by the service when [FR-09](#fr-09) is delivered. No database or HTTP dependency. | [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37) |
+| `LeaveCalculator` | Pure calculation of working-day duration and inclusive date overlap. The service supplies checked holiday dates for [FR-09](#fr-09); half days are deferred. No database or HTTP dependency. | [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37) |
 | `LeaveBalanceService` | Read yearly allocations; validate, reserve or restore tracked balance rows within the request service's existing transaction. No independent commit. | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38) |
 | `AppDbContext` | EF Core entity mappings, queries, persistence and database constraints. Optional DbSets only for delivered features. | [QA9](#qa9), [QA27](#qa27), [QA42](#qa42) |
 | `TimeProvider` and business-date conversion | Inject time for deterministic testing; compute the Mauritius business date and UTC timestamps. | [QA16](#qa16), [QA40](#qa40) |
@@ -1880,13 +1994,13 @@ flowchart TB
         D2[(D2 Leave requests)]
         D3[(D3 Leave types)]
         D4[(D4 Yearly balances)]
-        D5[(D5 Public holidays - optional)]
+        D5[(D5 Public holidays)]
         P1 -->|Credentials or HttpOnly cookie; required CSRF header for unsafe methods| P2
         P2 -->|Safe identity result; Set-Cookie or deletion| P1
         P2 -->|Account lookup| D1
         D1 -->|Account and password hash| P2
-        P1 -->|HttpOnly cookie and request DTO or query; CSRF header for mutations| P3
-        P3 -->|Safe response DTO or ProblemDetails| P1
+        P1 -->|HttpOnly cookie and request DTO or query including calendar year; CSRF header for mutations| P3
+        P3 -->|Safe response DTO including holiday previews or ProblemDetails| P1
         P3 -->|Employee lock and account lookup| D1
         D1 -->|Account identity and role| P3
         P3 -->|Queries and atomic changes| D2
@@ -1895,8 +2009,8 @@ flowchart TB
         D3 -->|Type codes and names| P3
         P3 -->|Balance queries and atomic changes| D4
         D4 -->|Yearly allocations and remaining days| P3
-        P3 -->|Holiday date query| D5
-        D5 -->|Holiday dates| P3
+        P3 -->|Calendar query| D5
+        D5 -->|Dates and names| P3
     end
     G -->|Credentials| P1
     P1 -->|Login result and cookie| G
@@ -1919,7 +2033,7 @@ flowchart TB
 | <a name="dfd-d2"></a>D2 | Leave requests |
 | <a name="dfd-d3"></a>D3 | Leave types |
 | <a name="dfd-d4"></a>D4 | Yearly balances |
-| <a name="dfd-d5"></a>D5 | Public holidays (optional) |
+| <a name="dfd-d5"></a>D5 | Public holidays |
 
 The diagram uses local labels: the data stores above are not decisions from [section 4](#4-decision-log). All stores are logical tables within one PostgreSQL database, not separate services. [P3](#dfd-p3) includes the ASP.NET Core authorisation middleware, controllers, shared request service, pure calculator and balance helper. Optional stores and flows apply only if the corresponding features are delivered. The login and logout transport is detailed below; no password hash, JWT response body or internal database record is returned to browser JavaScript.
 
