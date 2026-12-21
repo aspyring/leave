@@ -77,8 +77,16 @@ export function LeaveForm({ year, back, submitted }: {
   const [dates, setDates] = useState({ startDate: "", endDate: "" });
   const selectedYear = dates.startDate ? Number(dates.startDate.slice(0, 4)) : year;
   const calendar = useHolidays(selectedYear);
-  const preview = assessDates(dates.startDate, dates.endDate, calendar.rows);
-  const relevant = preview.days === null ? [] : [...(calendar.rows ?? [])].filter(
+
+  /** Use the same validation order for the preview and the actual fields read on submission. */
+  function checkDates(start: string, end: string) {
+    const year = Number(start.slice(0, 4));
+    if (!allocationYears.includes(year)) return assessDates(start, end, "unsupported");
+    return assessDates(start, end, year === selectedYear ? calendar.rows : undefined);
+  }
+
+  const preview = checkDates(dates.startDate, dates.endDate);
+  const relevant = preview.days === null || !calendar.rows ? [] : [...calendar.rows].filter(
     ([date]) => date >= dates.startDate && date <= dates.endDate,
   );
   const [failure, setFailure] = useState("");
@@ -105,11 +113,7 @@ export function LeaveForm({ year, back, submitted }: {
     const leaveTypeCode = fields.get("leaveTypeCode");
     const startDate = String(fields.get("startDate") ?? "");
     const endDate = String(fields.get("endDate") ?? "");
-    const submittedYear = Number(startDate.slice(0, 4));
-    const invalid = assessDates(startDate, endDate, submittedYear === selectedYear ? calendar.rows : undefined).errors;
-    if (!invalid.startDate && !invalid.endDate && !allocationYears.includes(submittedYear)) {
-      invalid.startDate = "Choose dates in 2026 or 2027.";
-    }
+    const invalid = checkDates(startDate, endDate).errors;
     setAttempt(count => count + 1);
     setFailure("");
     if (leaveTypeCode !== "Annual" && leaveTypeCode !== "Sick") {

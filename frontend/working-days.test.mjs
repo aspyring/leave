@@ -71,6 +71,16 @@ test("unavailable holidays retain independent validation only", () => {
   assert.ok(assessDates("2027-03-11", "2027-03-10", undefined, today).errors.endDate);
 });
 
+/** Mirror the controlled API cases: coverage precedes weekend validation, not calendar bounds. */
+test("an unsupported weekend reports the year rather than zero working days", () => {
+  for (const date of ["2025-01-04", "2028-01-01", "2028-01-03"]) {
+    const result = assessDates(date, date, "unsupported", "2025-01-01");
+    assert.deepEqual(result, { errors: { startDate: "Choose dates in 2026 or 2027." }, days: null });
+  }
+  const cross = assessDates("2025-12-31", "2026-01-01", "unsupported", "2025-01-01");
+  assert.equal(cross.errors.endDate, "Choose dates in the same calendar year.");
+});
+
 /** Probe adjacent instants across local midnight while the UTC calendar year remains unchanged. */
 test("Mauritius new year starts at 20:00 UTC", () => {
   assert.equal(todayInMauritius(new Date("2026-12-31T19:59:59Z")), "2026-12-31");

@@ -58,11 +58,12 @@ export function isWeekend(date: Date) {
  * balances under lock.
  * @param start - First date in YYYY-MM-DD form.
  * @param end - Last date in the same year.
- * @param holidays - Dates for the selected year, or undefined while unavailable.
+ * @param holidays - The calendar, undefined when unavailable, or "unsupported" outside the allocation years.
  * @param today - Mauritius business date for the past-date check.
  * @returns Field errors and a nullable estimate. Zero means a verified non-working range.
  */
-export function assessDates(start: string, end: string, holidays: HolidayCalendar | undefined, today = todayInMauritius()) {
+export function assessDates(start: string, end: string, holidays: HolidayCalendar | undefined | "unsupported",
+  today = todayInMauritius()) {
   const errors: { startDate?: string; endDate?: string } = {};
   if (!isCalendarDate(start)) errors.startDate = "Enter a valid start date.";
   else if (start >= "9999-12-31") errors.startDate = "Choose an earlier start date.";
@@ -75,6 +76,10 @@ export function assessDates(start: string, end: string, holidays: HolidayCalenda
     errors.endDate = "Choose dates in the same calendar year.";
   }
   if (errors.startDate || errors.endDate) return { errors, days: null };
+  // As on the API, invalid bounds win over coverage, which in turn wins over weekend-only dates.
+  if (holidays === "unsupported") {
+    return { errors: { startDate: "Choose dates in 2026 or 2027." }, days: null };
+  }
 
   // ISO date-only strings parse at UTC midnight. Traverse at most one calendar year.
   const last = Date.parse(end);
