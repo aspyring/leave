@@ -115,6 +115,14 @@
           "Docker.DotNet.Enhanced.Handler.Abstractions": "4.3.3"
         }
       },
+      "MailKit": {
+        "type": "Transitive",
+        "resolved": "5.1.1",
+        "contentHash": "vcOmgTo5AFVOWpUt356YU+eUcg7s+3xecSgMDegLJaXeQ8L68QWxQFAS+kPNvDZddMjoGhWuWSPxlGDCDLsNrg==",
+        "dependencies": {
+          "MimeKit.Core": "5.1.1"
+        }
+      },
       "Microsoft.AspNetCore.Authentication.JwtBearer": {
         "type": "Transitive",
         "resolved": "10.0.15",
@@ -536,6 +544,11 @@
           "Newtonsoft.Json": "13.0.3"
         }
       },
+      "MimeKit.Core": {
+        "type": "Transitive",
+        "resolved": "5.1.1",
+        "contentHash": "qxMi1kECCCG07Z/Yogvc1TXRNTJvpDhV2j4blHmpm4Ddjsacj6iKqb6WopMBf14zOCpCjPWDi0GciAp8MCj9tw=="
+      },
       "Newtonsoft.Json": {
         "type": "Transitive",
         "resolved": "13.0.3",
@@ -642,8 +655,10 @@
       "leave.api": {
         "type": "Project",
         "dependencies": {
+          "MailKit": "[5.1.1, )",
           "Microsoft.AspNetCore.Authentication.JwtBearer": "[10.0.15, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )",
+          "MimeKit.Core": "[5.1.1, )",
           "Npgsql": "[10.0.4, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )"
         }

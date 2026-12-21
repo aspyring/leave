@@ -1,5 +1,6 @@
 using Leave.Api.Auth;
 using Leave.Api.Leave;
+using Leave.Api.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,11 +10,13 @@ namespace Leave.Api.Controllers;
 /// Provides shared review and versioned decisions to managers, not a history of completed requests.
 /// </summary>
 /// <param name="requests">The shared service that enforces request rules.</param>
+/// <param name="notifications">Attempts a local email only for a confirmed manager decision.</param>
 /// <param name="logger">The logger for correlated events without private request content.</param>
 [ApiController]
 [Authorize(Policy = LeavePolicies.Manager)]
 [Route("api/manager/requests")]
-public sealed class ManagerLeaveController(LeaveRequestService requests, ILogger<ManagerLeaveController> logger) : ControllerBase
+public sealed class ManagerLeaveController(LeaveRequestService requests, LeaveDecisionNotificationService notifications,
+    ILogger<ManagerLeaveController> logger) : ControllerBase
 {
     /// <summary>Checks the current role before reading across employee boundaries.</summary>
     /// <param name="cancellationToken">Signals cancellation of the asynchronous database work.</param>
@@ -93,6 +96,8 @@ public sealed class ManagerLeaveController(LeaveRequestService requests, ILogger
             case LeaveRequestService.DecisionResult.Decided decided:
                 logger.LogInformation("Leave request {RequestId} {Status} ({TraceId})",
                     id, decided.Request.Status, HttpContext.TraceIdentifier);
+                // DecideAsync has disposed the committed transaction and released the employee lock.
+                await notifications.NotifyAsync(decided.Request, managerId, HttpContext.TraceIdentifier);
                 return Ok(decided.Request);
             case LeaveRequestService.DecisionResult.InvalidReason:
                 ModelState.AddModelError("reason", "Enter a non-blank reason without null characters.");

@@ -14,7 +14,7 @@ namespace Leave.Api.Tests;
 /// Recreates contention over an allowance independently of date conflicts and checks both sides of each
 /// transaction.
 /// </summary>
-public sealed class LeaveBalanceConcurrencyTests : ApiFixture
+public sealed class LeaveBalanceConcurrencyTests : NotificationFixture
 {
     /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource Source => Factory.Services.GetRequiredService<NpgsqlDataSource>();
@@ -156,6 +156,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
             () => CancelAsync(employee, saved.Id, 1), HttpStatusCode.OK, HttpStatusCode.Conflict);
         var final = await ReadRequestAsync(this, saved.Id);
         Assert.Equal((LeaveStatus.Rejected, 2, 0.5m), (final.Status, final.Version, final.DaysTaken));
+        Assert.Contains("0.5 working day", Assert.Single(Attempts).TextBody);
     }
 
     /// <summary>
@@ -257,6 +258,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
             """);
         await install.ExecuteNonQueryAsync();
         using var failed = await Act();
+        Assert.Empty(Attempts);
         var trace = await AssertProblemAsync(failed, HttpStatusCode.InternalServerError);
         Assert.Contains(Logs.Messages, line => line.Contains(trace));
         Assert.DoesNotContain(Logs.Messages, line => line.Contains("Private failure") || line.Contains("Private rejection"));

@@ -9,7 +9,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 | Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg) - capture date unconfirmed |
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
-| Delivery status | The mandatory minimum viable product (MVP), [yearly leave balances](#leave-balance-verification), [public holiday exclusion](#public-holiday-verification) and [half days](#half-day-verification) are implemented. Automation verified the local services, authentication and both decision journeys. I confirmed [D1](#d1)–[D56](#d56) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
+| Delivery status | The mandatory minimum viable product (MVP), [yearly leave balances](#leave-balance-verification), [public holiday exclusion](#public-holiday-verification), [half days](#half-day-verification) and [local decision emails](#decision-email-verification) are implemented. Automation verified the local services, authentication and both decision journeys. I confirmed [D1](#d1)–[D59](#d59) and [performed two manual checks](#candidate-performed-manual-qa). [Final review and quality assurance (QA) remain open](#submission-readiness). |
 
 ## Contents
 
@@ -20,6 +20,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
    - [Test accounts](#seeded-test-users) · [Authentication API](#authentication-api) · [Tests](#tests)
    - [Try both browser workflows](#try-both-browser-workflows) · [Existing database upgrade](#upgrading-an-existing-database)
    - [Mauritius public holidays](#mauritius-public-holidays) · [Employee requests API](#employee-requests-api)
+   - [Decision emails in Mailpit](#decision-emails-in-mailpit)
    - [Manager requests API](#manager-requests-api)
 3. [Plan](#3-plan)
    - [Questions](#32-open-questions-and-my-answers) · [Assumptions](#33-assumptions) · [Rules](#34-proposed-rules) · [Risks](#36-risks)
@@ -35,6 +36,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 8. [Task tracking and evidence](#8-task-tracking-and-evidence)
 9. [QA record](#9-qa-record)
    - [Candidate checks](#candidate-performed-manual-qa) · [Agent regression](#mandatory-mvp-regression) · [Balance verification](#leave-balance-verification) · [Holiday verification](#public-holiday-verification) · [Earlier verification](#issue-7-database-verification)
+   - [Decision email verification](#decision-email-verification)
 10. [Defects, fixes and retests](#10-defects-fixes-and-retests)
 11. [Status and limitations](#11-status-and-limitations)
 12. [Effort and AI record](#12-effort-and-ai-record)
@@ -61,6 +63,7 @@ I kept the approval process simple. Managers share one queue, so there is no nee
 - **Can I take half a day?** Choose Morning or Afternoon on one working date. Each uses 0.5 days. A booked morning leaves the afternoon available, but blocks a full day. See the [calendar examples](#half-day-verification).
 - **How much is available?** For each of 2026 and 2027, employees start with 22 Annual and 15 Sick days under the [assessment assumptions](#a1). Submission reserves days. Approval keeps that reservation; rejection or cancellation releases it once. See the [balance rules](#r7).
 - **Which date applies?** A leave date has no time of day. The API compares it with today in Mauritius, not the device's local date. Decision times represent instants: PostgreSQL stores them in Coordinated Universal Time (UTC) and the UI displays Mauritius time (UTC+4).
+- **How will I know?** The employee dashboard shows the saved outcome. For the assessment, [Mailpit](#decision-emails-in-mailpit) captures a copy of the decision email locally instead of delivering it to an external inbox.
 - **What if two people act at once?** The API locks the employee's database row so that only one operation at a time can change that employee's leave. The next operation waits, then reads the committed data again. A transaction saves related changes together or rolls them all back. A version number separately protects the manager: if the request changed since review, the API refuses the decision rather than applying it to unseen details.
 - **What survives a restart?** PostgreSQL keeps its files in a named Docker volume, separate from the container. Recreating containers with the same volume preserves the records. Removing the volume deletes them. See the [restart evidence](#candidate-manual-qa--data-persistence).
 
@@ -89,7 +92,7 @@ I kept the approval process simple. Managers share one queue, so there is no nee
 
 ## 2. Setup guide
 
-This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)), initialises the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
+This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)) plus [local email capture](#decision-emails-in-mailpit), initialises the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
 
 ### Prerequisites
 
@@ -123,9 +126,11 @@ On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored f
 | `JWT_SIGNING_KEY` | Required backend-only Base64 signing key (generate 32 random bytes as above); the API fails startup on a missing or invalid key. Changing the key invalidates existing sessions. |
 | `DEMO_ACCOUNT_PASSWORD` | Optional local-only password for **new** demo accounts. Omit for the public demo default below, or set to an empty value to skip creating demo accounts. Neither option changes an existing account. |
 | `FRONTEND_ORIGIN` | Exact browser origin the API allows through credentialed CORS. Defaults to `http://localhost:3000`; omit the trailing slash. |
+| `DECISION_EMAIL_ENABLED` | Defaults to `true` in Compose only. When enabled, use a `localhost` frontend origin, which also supplies the dashboard link. |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | The [local sender](#decision-emails-in-mailpit) defaults to `leave@example.test` and `Leave Management`. |
 | `NEXT_PUBLIC_API_BASE_URL` | Browser-facing API origin. Defaults to `http://localhost:8080`. Next.js embeds it at build time; rebuild the frontend after changing it. |
 
-Use `localhost` and the same scheme for both browser URLs; do not mix `localhost` and `127.0.0.1`. These HTTP defaults are for local use only. PostgreSQL initialises its database/user/password on an empty volume; editing those variables later does not update an existing database.
+Use `localhost` and the same scheme for the frontend and API URLs; do not mix `localhost` and `127.0.0.1`. These HTTP defaults are for local use only. PostgreSQL initialises its database/user/password on an empty volume; editing those variables later does not update an existing database.
 
 ### Build and start
 
@@ -142,10 +147,25 @@ docker compose ps
 | Frontend | [http://localhost:3000](http://localhost:3000) opens sign-in or restores your session. Use a [seeded account](#seeded-test-users); expect Employee home or Manager home. |
 | ASP.NET Core API | [http://localhost:8080/api/health](http://localhost:8080/api/health) for API liveness, or [http://localhost:8080/api/health/database](http://localhost:8080/api/health/database) for the database round trip. Both return `{"status":"ok"}` when available; the database endpoint returns HTTP 503 when it cannot connect. |
 | PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
+| Mailpit | [Open the local inbox](http://127.0.0.1:8025) using `127.0.0.1`, not the application hostname. SMTP is not published to the host. |
 
 The frontend and API bind to host loopback only. Next.js serves the page; the browser calls ASP.NET Core directly, which runs a read-only `SELECT 1` for the database health endpoint. There is no Next.js proxy.
 
 To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. If an endpoint is briefly unavailable just after Compose reports the containers running, check `docker compose logs backend` for **Database migrations and seed completed**. A migration or seed failure stops API startup.
+
+### Decision emails in Mailpit
+
+[Mailpit](https://mailpit.axllent.org/docs/) is a shared, local email viewer for synthetic data. **It does not deliver to real employee inboxes.** Anyone who can open it can read both employees’ messages, including rejection reasons. Keep the application on `localhost` and the inbox on `127.0.0.1`: the host-only authentication cookie covers `/api`, which Mailpit also uses, and ports do not isolate cookies ([K3.8](#k3-8)). Do not enable relaying or forwarding.
+
+1. Follow [both browser workflows](#try-both-browser-workflows) with separate employee and manager profiles. Submit two requests on available dates. Approve one and reject the other with a synthetic explanation.
+2. Open [Mailpit](http://127.0.0.1:8025) and match the request numbers and recipients. Compare **HTML**, **Text** and **Raw**. Only the rejection should have an explanation. No message is sent on submission or cancellation.
+3. Open **View my leave requests** in the employee profile. Sign in if prompted and compare **My requests** and the relevant year's balance with the email. The link carries no credentials and grants no access of its own.
+
+The [Compose settings](./compose.yaml) explicitly enable capture in `LocalAssessment`. Outside Compose, notifications default to off. Set `DECISION_EMAIL_ENABLED=false` and recreate the backend to turn off attempts. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME` set the synthetic sender. The [validated settings](./backend/Notifications/DecisionEmailOptions.cs) require the `LocalMailpit` policy, the internal Simple Mail Transfer Protocol (SMTP) endpoint `mailpit:1025` and the same trusted `localhost` origin as `FRONTEND_ORIGIN`. Only this assessment transport permits plaintext without authentication. No external transport is implemented.
+
+[Mailpit v1.35.1](https://github.com/axllent/mailpit/releases/tag/v1.35.1) stores captures in `mailpit-data` at `/data/mailpit.db`, separate from PostgreSQL. The [retention settings](https://mailpit.axllent.org/docs/configuration/runtime-options/) periodically remove messages beyond 500 or older than seven days. Normal restarts and recreation preserve retained mail. Removing the volume deletes it. The container uses `Indian/Mauritius`.
+
+If the inbox cannot start, `docker compose up -d --build db backend frontend` still starts the core services. Restore capture with `docker compose up -d mailpit`. An absent email is **not** a reason to repeat a decision: check the saved outcome first. The API logs acceptance or a warning with the request reference and trace ID, not message data. See [failure behaviour](#decision-email-verification).
 
 ### Upgrading an existing database
 
@@ -388,7 +408,7 @@ The result uses the employee request response shape. Every decision stores the m
 docker compose down       # stops containers, keeps data
 ```
 
-The PostgreSQL 18 named volume mounts at `/var/lib/postgresql`, which contains its version-specific data directory. Use ordinary `down` to preserve it. The `-v` option deletes data and must not be used for an upgrade.
+The PostgreSQL 18 named volume mounts at `/var/lib/postgresql`, which contains its version-specific data directory. Use ordinary `down` to preserve it. The `-v` option deletes both application and captured email data and must not be used for an upgrade.
 
 ### Tests
 
@@ -407,7 +427,7 @@ npm run build
 npm run typecheck
 ```
 
-With Docker running in Linux-container mode, run the [D33](#d33) PostgreSQL-backed suite from the repository root. It starts its own disposable database; the Compose stack does not need to run.
+With Docker running in Linux-container mode, run the [D33](#d33) PostgreSQL-backed suite from the repository root. It starts its own disposable database; the Compose stack does not need to run. The [SMTP test](./backend.tests/MailpitIntegrationTests.cs) also starts a disposable Mailpit container with temporary loopback ports for the host test process. It never uses the development inbox.
 
 ```powershell
 dotnet restore backend.tests/Leave.Api.Tests.csproj --locked-mode
@@ -530,6 +550,8 @@ These are proposals for the exercise, not company policy. The role, state, date 
 | <a name="r18"></a>R18 | All leave mutations shall acquire the same employee-level database row lock within a transaction before validating and updating requests or balances. | API and DB | [D21](#d21); prevents concurrent overlaps and overspending across leave types. |
 | <a name="r19"></a>R19 | Each successful request mutation increments its version. A manager decision must include the reviewed version; a mismatch returns HTTP 409 without changing data. | API, UI and DB | [D22](#d22); prevents stale decisions. |
 | <a name="r20"></a>R20 | Leave and holiday dates use date-only values; timestamps are stored in UTC. Past-date validation and displayed timestamps use the `Indian/Mauritius` time zone. | API, UI and DB | [D23](#d23); avoids time zone-dependent date errors. |
+| <a name="r21"></a>R21 | Only a confirmed Pending-to-Approved or Pending-to-Rejected transition may trigger an email to the owner. | API after transaction disposal | Prevents notifications for refusals, rollbacks and cancellations ([D58](#d58)). |
+| <a name="r22"></a>R22 | An email failure must not reverse the decision or change its successful API response. | Notification service | The employee's saved outcome remains authoritative ([K12](#k12)). |
 
 ### 3.5 Priorities
 
@@ -539,8 +561,8 @@ My first priority was to get one request all the way through the system. A succe
 |---|---|
 | Must have | Both roles can sign in. Employees can submit a request, cancel it while pending and return to see the saved decision. Managers can approve or reject requests. The system records who decided and when, excludes weekends from the duration and starts locally with Docker. |
 | Should have | Leave balance, then public-holiday exclusion, in that order of importance; manager history of decided requests; high-risk automated API tests and lightweight performance checks. Mandatory quality and manual QA requirements remain Must. |
-| Could have | Editing pending requests, then half days; these are the first to cut if time runs short. |
-| Future ideas (not committed) | Email notification of a decision; manager views the leave history of a selected employee. Track separately in [section 8](#future-ideas). |
+| Could have | Editing pending requests, half days and, since 21 December, [local decision emails](#fr-13); these are the first to cut if time runs short. |
+| Future ideas (not committed) | A manager views the leave history of a selected employee. Track separately in [section 8](#future-ideas). |
 
 ### 3.6 Risks
 
@@ -563,6 +585,7 @@ The ratings are estimates, not measured probabilities. The register separates po
 | <a name="k9"></a>K9 - Too little time for QA could leave defects undetected. | Medium / High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([3.7](#37-verification-plan)). | The [candidate checklist](#risk-review-and-release-gate) is not complete. |
 | <a name="k10"></a>K10 - Outdated documentation could mislead reviewers about setup or delivered features. | Medium / High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). | Final reconciliation is outstanding. |
 | <a name="k11"></a>K11 - If the candidate cannot explain AI-generated code, they may struggle to maintain it or change it during the interview. | Medium / High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 12](#12-effort-and-ai-record)). | The contribution record is not evidence of candidate understanding. |
+| <a name="k12"></a>K12 - A committed decision may lose its email if the process stops or SMTP fails. | Medium / Medium | Keep the dashboard authoritative, bound the attempt and record failures ([R22](#r22)). | [QA54](#qa54) verified failures. There is no durable recovery after interruption. |
 
 <a name="k3--authentication-and-authorization"></a>
 
@@ -585,6 +608,7 @@ These sub-risks cover [authentication (#8)](#issue-8-authentication-verification
 | <a name="k3-9"></a>K3.9 (Medium/High)<br>Public demo passwords and repeated guesses could give others access to an account. | Local  users only; generic failures. Production must not reuse seeded demo accounts; throttling deferred. | Verified seeding and generic errors; throttling deferred.<br>[D17](#d17), [D49](#d49); [FR-01](#fr-01), [NFR-02](#nfr-02), [NFR-04](#nfr-04); [QA10](#qa10), [QA28](#qa28) |
 | <a name="k3-10"></a>K3.10 (Medium/High)<br>An employee could read another employee’s leave details. | Apply the JWT subject predicate in every employee read; make missing and foreign IDs indistinguishable. Future endpoints must apply their own ownership checks. | Implemented and verified by isolated API/DB tests and direct API calls.<br>[D11](#d11), [D37](#d37), [D42](#d42), [D45](#d45); [FR-03](#fr-03), [NFR-04](#nfr-04), [R15](#r15); [QA5](#qa5) |
 | <a name="k3-11"></a>K3.11 (Medium/High)<br>A client could supply fields such as the owner or status and override a business rule. | Reject unmapped submission properties; construct the entity from the verified subject and server values. Future DTO changes need the same checks. | Implemented and verified by overposting tests and saved-row comparison.<br>[D26](#d26), [D42](#d42), [D43](#d43); [FR-02](#fr-02), [NFR-04](#nfr-04), [NFR-07](#nfr-07); [R8](#r8), [R19](#r19); [QA1](#qa1), [QA7](#qa7), [QA45](#qa45) |
+| <a name="k3-12"></a>K3.12 (Low/High)<br>An incorrect recipient or exposed inbox could disclose leave details. | Read the owner from the committed request, encode message content and restrict the shared viewer to local synthetic use. | [QA50](#qa50), [QA51](#qa51) and [QA55](#qa55) verified addressing and capture. The viewer does not isolate employees. |
 
 Related delivery controls: [K1](#k1) limits [#8](https://github.com/aspyring/leave/issues/8) to backend authentication; [K2](#k2) covers reviewer key setup and Compose startup; [K8](#k8) favours framework primitives; [K9](#k9) pairs changes with incremental tests; [K10](#k10) reconciles contracts and evidence here; [K11](#k11) records AI contributions and interview rationale.
 
@@ -701,6 +725,7 @@ These are a reusable task template, not the status of a particular issue. The as
 | 2026-12-19 | The candidate approved [#17](https://github.com/aspyring/leave/issues/17) with fixed years and explicit reconciliation rules ([D50](#d50), [D51](#d51), [D52](#d52)). | Initialisation and all request writers changed together so that no newly initialised balance could be bypassed by an old workflow. |
 | 2026-12-21 | The candidate checked the notices and approved [#43](https://github.com/aspyring/leave/issues/43), including [D53](#d53)–[D56](#d56). | The [implementation and checks](#public-holiday-verification) keep historical charges separate from new calculations. |
 | 2026-12-21 | The candidate approved [#39](https://github.com/aspyring/leave/issues/39) after [#43](https://github.com/aspyring/leave/issues/43), ahead of editing. | [Half days](#half-day-verification) reuse existing periods, balances and calendar checks. Editing remains separate under [FR-11](#fr-11). |
+| 2026-12-21 | The candidate promoted [IDEA-01](#idea-01) to [FR-13](#fr-13) and approved implementing [#26](https://github.com/aspyring/leave/issues/26) before [#19](https://github.com/aspyring/leave/issues/19). | The notification trigger uses the existing manager workflow. The original feedback and keyboard acceptance criteria remain open for frontend refinement; focused decision checks do not close that issue. |
 
 ### 3.9 Requirements
 
@@ -724,6 +749,7 @@ These requirements define the planned scope, not completed functionality. The as
 | <a name="fr-10"></a>FR-10<br>Should | The system shall allow managers to view approved and rejected request history.<br>**Acceptance:** Decided requests leave the pending queue and appear in history. | [Q12](#q12); [R12](#r12)<br>**Checks:** [QA12](#qa12) |
 | <a name="fr-11"></a>FR-11<br>Could (3) | The system shall allow employees to edit their own pending requests, revalidate the changes and adjust any existing reservation.<br>**Acceptance:** Valid edits persist; invalid edits leave the request and balance unchanged; other owners and terminal requests are blocked. | [Q11](#q11); [R11](#r11); [D9](#d9)<br>**Checks:** [QA23](#qa23), [QA24](#qa24) |
 | <a name="fr-12"></a>FR-12<br>Could (4) | The system shall support single-day morning or afternoon leave in 0.5-day increments.<br>**Acceptance:** Opposite halves may coexist; matching halves or a full day overlap; half-day multi-date or non-working-day requests are rejected. | [Q7](#q7), [Q10](#q10); [R10](#r10); [D7](#d7), [D8](#d8)<br>**Checks:** [QA25](#qa25) |
+| <a name="fr-13"></a>FR-13<br>Could (5) | After a manager decision, notify the owning employee by email.<br>**Acceptance:** With local capture available, Mailpit shows the correct recipient, saved decision, duration, period, manager, Mauritius time, balance effect, dashboard link and rejection reason only where applicable. | [IDEA-01](#idea-01); [R21](#r21), [R22](#r22); [D57](#d57)–[D59](#d59)<br>**Checks:** [QA50](#qa50)–[QA55](#qa55) |
 
 #### Non-functional requirements
 
@@ -744,7 +770,7 @@ These requirements define the planned scope, not completed functionality. The as
 
 #### Scope boundaries and open decisions
 
-- Email notifications and employee-specific manager leave history remain [future ideas](#future-ideas), not committed requirements. General manager decision history remains [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
+- Employee-specific manager leave history remains a [future idea](#idea-02). [Decision email](#fr-13) is local capture only. General manager decision history remains [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
 - The [assessment allocations](#a1) have a dated statutory reference. The [calendar](#mauritius-public-holidays) records dated notices and the outstanding moon-sighting qualification ([A3](#a3)).
 - Supported major versions are confirmed in [D24](#d24); the plan required compatible patch versions and Docker image tags to be verified and pinned during initialisation (see [QA41](#qa41)). Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected ([D19](#d19)–[D20](#d20)). Allocations and holiday coverage both apply to 2026 and 2027.
 - **Allocation coverage:** Only years with seeded allocations have a balance available (2026 and 2027 only, under [D50](#d50)); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
@@ -818,6 +844,9 @@ These are the choices I made or confirmed during planning and design. The dates 
 | <a name="d54"></a>D54<br>2026-12-21 | Apply the calendar to new submissions only.<br>**Why:** Changing a saved charge could change a reservation or refund without a user action. | **Alternative:** Reprice existing requests.<br>**Effect:** Reads, reconciliation and refunds use the saved duration even after a calendar correction. | [R7](#r7), [D52](#d52), [QA19](#qa19), [QA49](#qa49) |
 | <a name="d55"></a>D55<br>2026-12-21 | If the calendar preview fails, hide both estimates and allow otherwise valid submissions.<br>**Why:** A failed preview does not establish whether the API can reserve leave. | **Alternative:** Block the form or estimate weekdays alone.<br>**Effect:** Offer retry, retain current balances and refuse to save if the server cannot verify the calendar. | [FR-09](#fr-09), [QA36](#qa36), [QA45](#qa45) |
 | <a name="d56"></a>D56<br>2026-12-21 | Combine coincident holiday names on one date.<br>**Why:** Both observances matter to the reader, but a working day can be excluded only once. | **Alternative:** Store separate events.<br>**Effect:** One date key, including both names on 1 February 2026. | [R6](#r6), [QA21](#qa21), [QA27](#qa27) |
+| <a name="d57"></a>D57<br>2026-12-21 | Use [Mailpit](#decision-emails-in-mailpit) for local capture.<br>**Why:** Reviewers can inspect real SMTP messages without external accounts. | **Alternative:** External delivery.<br>**Effect:** A shared synthetic inbox, not employee mailboxes. | [FR-13](#fr-13), [K3.12](#k3-12), [QA55](#qa55) |
+| <a name="d58"></a>D58<br>2026-12-21 | Await one bounded attempt after commit and transaction disposal.<br>**Why:** SMTP must not hold employee locks or undo decisions. | **Alternative:** A transactional outbox.<br>**Effect:** Some response latency and no durable retry after failure. | [R21](#r21), [R22](#r22), [K12](#k12), [QA53](#qa53), [QA54](#qa54) |
+| <a name="d59"></a>D59<br>2026-12-21 | Use MailKit and MimeKit.Core for one message with HTML and plain-text alternatives.<br>**Why:** Both formats share one set of saved facts. | **Alternative:** Separate templates and a template engine.<br>**Effect:** A small renderer must encode dynamic HTML itself. | [QA50](#qa50)–[QA52](#qa52) |
 
 ---
 
@@ -828,6 +857,7 @@ The brief required PostgreSQL and Docker Compose but left me a choice of backend
 | Layer | Choice | Why | Trade-off |
 |---|---|---|---|
 | Backend API | ASP.NET Core 10 (.NET 10 LTS, C# 14) | ASP.NET Core supplies the authentication and role policies I needed. EF Core handles database migrations. | This differs from the company’s Django stack, which the brief made optional. |
+| Decision email | [MailKit 5.1.1](https://www.nuget.org/packages/MailKit/5.1.1) and [MimeKit.Core 5.1.1](https://www.nuget.org/packages/MimeKit.Core/5.1.1) | Asynchronous SMTP and multipart composition without the full cryptography package. | [Local capture](#d57) tests message creation, not external delivery. |
 | Frontend | Next.js 16.x, React 19.x, Node.js 24 LTS (App Router; [D12](#d12)) | I already use the frontend stack named in the brief. The App Router lets both dashboards share a layout. | Next.js serves the interface. The browser calls the API directly, so the API must allow the frontend origin and credentials ([D46](#d46)). |
 | UI styling | Tailwind CSS 4.x and compatible stable shadcn/ui components ([D13](#d13)) | I could reuse the same form controls and confirmation dialogs across both dashboards. | Reusable components still need keyboard, focus and contrast checks. |
 | Frontend state | React state and Context ([D14](#d14)) | The application needs to share the current identity, but each screen can manage its own form and list. | The UI has to handle loading, errors and refreshing the list after a change. |
@@ -872,6 +902,8 @@ After signing in, the manager lands on the [shared pending review queue](./front
 
 While a change is being saved, the interface disables repeat submissions. Validation messages identify the affected field. A short notification (toast) confirms success, while errors remain visible and explain what to do next. Retry only when it is safe. If the session expires, the user returns to sign-in with an explanation.
 
+After approval or rejection, the API attempts a [decision email](#fr-13). The manager's confirmation concerns the saved outcome, not email delivery. The employee can always sign back in to check the result.
+
 Approval, rejection and cancellation require confirmation because they are final. Dismissing the dialog leaves the request unchanged. See [QA46](#qa46) and [QA47](#qa47).
 
 ---
@@ -892,6 +924,7 @@ The [planned rules](#34-proposed-rules) and [requirements](#39-requirements) inc
 | [R5](#r5), [R10](#r10) | Morning and Afternoon each cost 0.5 on one working date. Only opposite halves may share a date, even across leave types. | [Calculator](./backend/Leave/LeaveCalculator.cs), [form](./frontend/src/components/leave-form.tsx) and existing duration constraint | [QA17](#qa17), [QA25](#qa25), [QA39](#qa39) |
 | [R8](#r8), [R15](#r15) | Only employees can use employee endpoints, and only their own requests are returned. | API policy and owner-scoped queries | [QA5](#qa5), [QA11](#qa11) |
 | [R18](#r18), [R19](#r19) (creation) | The API locks the employee row before the final checks and saves the Pending request at version 1 in the same transaction. | Submission API and PostgreSQL | [QA1](#qa1), [QA39](#qa39) |
+| [R21](#r21), [R22](#r22) | Only committed manager decisions trigger best-effort email. | Manager controller and notification service | [QA50](#qa50)–[QA55](#qa55) |
 
 ---
 
@@ -909,11 +942,11 @@ Each task is a GitHub issue with an outcome, a completion check and dependencies
 
 ### Future ideas
 
-The following ideas are outside the committed assessment scope. The plan was to track each idea in the project backlog as a separate GitHub issue labelled `idea` and `not-implemented`. Only [IDEA-01](#idea-01) was found in the issue list on 2026-12-18.
+The following ideas were originally outside the committed assessment scope. The plan was to track each idea in the project backlog as a separate GitHub issue labelled `idea` and `not-implemented`. Only [IDEA-01](#idea-01) was found in the issue list on 2026-12-18.
 
 | ID | Idea / outcome | Dependencies | Status / issue |
 |---|---|---|---|
-| <a name="idea-01"></a>IDEA-01 | Notify employees by email when a decision is made. | [FR-04](#fr-04), [FR-05](#fr-05) | Not implemented; [#26](https://github.com/aspyring/leave/issues/26) |
+| <a name="idea-01"></a>IDEA-01 | Notify employees by email when a decision is made. | [FR-04](#fr-04), [FR-05](#fr-05) | Originally not implemented. Promoted on 21 December 2026 and [verified locally](#decision-email-verification) as [FR-13](#fr-13); [#26](https://github.com/aspyring/leave/issues/26) |
 | <a name="idea-02"></a>IDEA-02 | Allow a manager to select an employee and view that employee's leave request history. Search and filters by status, type or year are optional proposals, not confirmed requirements. | [FR-01](#fr-01), [FR-04](#fr-04), [FR-10](#fr-10), [NFR-04](#nfr-04) | Not implemented; issue link pending |
 
 For [IDEA-02](#idea-02), a future completion check is that an authorised manager sees only the selected employee's correct history and unauthorised callers cannot access it. Keep the feature deferred unless explicitly brought into scope.
@@ -1043,6 +1076,17 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 | <a name="qa47"></a>QA47 · **Pass**<br>Action feedback and confirmation | Exercise valid and invalid submission, edit if delivered, approve, reject and cancel; dismiss then confirm each terminal dialog; simulate slow response, API failure, stale version and session expiry.<br>**Expected:** Field errors and persistent failures are actionable; success toast and refreshed data match persistence; pending mutation controls prevent duplicate clicks; dismissing confirmations causes no mutation; conflict prompts review again; expiry explains reauthentication. | The agent dismissed and then confirmed all three final actions. The checks included delayed submission, stale approval, an API outage and browser session expiry. Editing was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa48"></a>QA48 · **Pass**<br>Same-profile multi-tab authentication | Sign in as an employee in one tab. In another tab in the same browser profile, sign out and sign in as a manager, then return to the original tab.<br>**Expected:** The previous employee dashboard is no longer visible and the login page is displayed. | **Candidate:** the original tab showed the login page, with no stale employee dashboard visible. Direct API authorisation was not exercised in this check.<br>[Candidate multi-tab check](#candidate-manual-qa--multi-tab-authentication) |
 
+#### Decision notification scenarios
+
+| Scenario | Procedure and expectation | Agent result, 21 December 2026 |
+|---|---|---|
+| <a name="qa50"></a>QA50 · **Pass** | Approve reserved leave. Only the owner should receive one local capture with manager details, no reason and no further deduction. | [Approval](./docs/evidence/decision-email-approved.png) and [database check](#decision-email-verification). |
+| <a name="qa51"></a>QA51 · **Pass** | Reject leave with a reason. Compare the trimmed text, encoded HTML and restored reservation. | [Rejection](./docs/evidence/decision-email-rejected.png), [employee view](./docs/evidence/decision-email-employee.png) and [encoding tests](./backend.tests/LeaveDecisionEmailTemplateTests.cs). |
+| <a name="qa52"></a>QA52 · **Pass** | Check full and half days, both periods, a historical charge and a UTC instant crossing local midnight. | [Template tests](./backend.tests/LeaveDecisionEmailTemplateTests.cs) and [saved duration tests](./backend.tests/LeaveDecisionNotificationTests.cs) matched the original charge and Mauritius date. |
+| <a name="qa53"></a>QA53 · **Pass** | Race decisions and cancellation, then exercise stale, duplicate, denied and rolled-back writes. Only a winning decision may notify. | [Manager races](./backend.tests/ManagerLeaveConcurrencyTests.cs), [cancellation](./backend.tests/CancellationConcurrencyTests.cs), [balance faults](./backend.tests/LeaveBalanceConcurrencyTests.cs) and [API denials](./backend.tests/LeaveDecisionNotificationTests.cs) produced the expected counts. |
+| <a name="qa54"></a>QA54 · **Pass** | Pause delivery, lock the employee independently, disconnect the client and exercise disabled capture, lookup failure, timeout and SMTP failure. Expect a committed decision without replay. | [Boundary tests](./backend.tests/DecisionEmailBoundaryTests.cs) and [outage retest](#b15) passed. |
+| <a name="qa55"></a>QA55 · **Pass** | Inspect both MIME alternatives, recipient and network bindings. Restart and recreate Mailpit without deleting its volume. | [Real SMTP test](./backend.tests/MailpitIntegrationTests.cs) and [Compose checks](#decision-email-verification) confirmed capture and retention. |
+
 #### Session procedure
 
 **[QA34](#qa34) procedure.** Sign in from the trusted frontend using direct credentialed requests; inspect API Set-Cookie flags, reload, sign out and retry protected routes. Test controlled expired/invalid JWT cookies, direct API login with a cookie jar and no-store on authenticated responses.
@@ -1100,6 +1144,7 @@ The agent tested the implementation at the revision above. GitHub issue links id
 | [FR-07](#fr-07) | LeaveCalculator, service validation, working-days preview [#9](https://github.com/aspyring/leave/issues/9), [#13](https://github.com/aspyring/leave/issues/13), [#18](https://github.com/aspyring/leave/issues/18) | [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20), [D19](#d19), [D20](#d20), [D23](#d23), [D41](#d41), [D43](#d43) | Verified [QA7](#qa7), [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40); [K6.1](#k6-1): see the subsequent [holiday checks](#public-holiday-verification). |
 | [FR-09](#fr-09) | [#43](https://github.com/aspyring/leave/issues/43): [seed](./backend/Data/PublicHolidaySeed.cs), [request service](./backend/Leave/LeaveRequestService.cs), [calculator](./backend/Leave/LeaveCalculator.cs) and [form](./frontend/src/components/leave-form.tsx) | [R6](#r6), [R9](#r9), [D18](#d18), [D53](#d53)–[D56](#d56) | [QA21](#qa21), [QA22](#qa22), [QA36](#qa36); [calendar evidence and remaining risk](#public-holiday-verification). |
 | [FR-12](#fr-12) | [#39](https://github.com/aspyring/leave/issues/39): [periods](./backend.tests/HalfDayTests.cs), [picker](./frontend/src/components/leave-date-picker.tsx) and [shared details](./frontend/src/components/request-details.tsx) | [R5](#r5), [R7](#r7), [R10](#r10), [D7](#d7), [D8](#d8), [D41](#d41) | [QA25](#qa25), [QA20](#qa20), [QA40](#qa40); [results](#half-day-verification). |
+| [FR-13](#fr-13) | [#26](https://github.com/aspyring/leave/issues/26): [trigger](./backend/Controllers/ManagerLeaveController.cs), [notification service](./backend/Notifications/LeaveDecisionNotificationService.cs) and [sender](./backend/Notifications/SmtpEmailSender.cs) | [R21](#r21), [R22](#r22), [D57](#d57)–[D59](#d59), [K3.12](#k3-12), [K12](#k12) | [QA50](#qa50)–[QA55](#qa55); [results](#decision-email-verification). |
 | [NFR-01](#nfr-01) | Browser API client, three workflow controllers, services, EF [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#8](https://github.com/aspyring/leave/issues/8), [#9](https://github.com/aspyring/leave/issues/9), [#10](https://github.com/aspyring/leave/issues/10), [#12](https://github.com/aspyring/leave/issues/12), [#13](https://github.com/aspyring/leave/issues/13), [#14](https://github.com/aspyring/leave/issues/14) | [R18](#r18), [D1](#d1), [D26](#d26), [D42](#d42), [D43](#d43), [D44](#d44), [D45](#d45), [D46](#d46) | Verified [QA1](#qa1), [QA2](#qa2), [QA3](#qa3), [QA9](#qa9), [QA42](#qa42); [K10](#k10): optional services were absent. |
 | [NFR-02](#nfr-02) | Dockerfiles, Compose, migration, DatabaseSeed, locks [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#8](https://github.com/aspyring/leave/issues/8) | [D24](#d24), [D25](#d25), [D49](#d49) | Verified [QA26](#qa26), [QA27](#qa27), [QA41](#qa41); [K2](#k2): repeat on the final revision. |
 | [NFR-03](#nfr-03) | Named PostgreSQL volume [#6](https://github.com/aspyring/leave/issues/6), [#7](https://github.com/aspyring/leave/issues/7), [#10](https://github.com/aspyring/leave/issues/10), [#15](https://github.com/aspyring/leave/issues/15), [#16](https://github.com/aspyring/leave/issues/16) | [R14](#r14), [D39](#d39) | Verified [QA9](#qa9); [K2](#k2): volume deletion and backups were not tested. |
@@ -1485,6 +1530,25 @@ On 21 December 2026 the agent verified [#39](https://github.com/aspyring/leave/i
 
 **Persistence.** Independent SQL found no mismatches across eight balances. Employee 1 retained 21 Annual and 15 Sick days for 2027; Employee 2 retained 20 and 14.5. Ordered, full-row JSON comparisons of eight requests, eight balances and 31 holidays matched after both restart and forced recreation with the same volume ([QA9](#qa9)). After checking ownership, the agent removed only the isolated project's containers, network, application images and volume. No development database was accessed. Calendar and booking reads are snapshots; the locked API check remains decisive. Candidate review is outstanding.
 
+### Decision email verification
+
+**21 December 2026 · agent checks for [#26](https://github.com/aspyring/leave/issues/26).** The baseline was [53ba5c4](https://github.com/aspyring/leave/commit/53ba5c41592d6ca50b2964b21dd914df01faed00), including the [calendar dismissal fix](#b14). The candidate approved local capture and [sequencing ahead of frontend refinement](#38-changes-to-the-plan). These checks are not candidate-performed QA.
+
+**Trigger and limits.** The [manager controller](./backend/Controllers/ManagerLeaveController.cs) awaits notification only after the decision service returns a committed result and disposes its transaction. The [notification service](./backend/Notifications/LeaveDecisionNotificationService.cs) reads the matching revision, outcome, owner and authenticated reviewer from PostgreSQL. The [renderer](./backend/Notifications/LeaveDecisionEmailTemplate.cs) uses the original charge, not the current holiday calendar ([D54](#d54)). It encodes dynamic HTML and includes the saved reason only on rejection. Neither endpoint accepts email fields.
+
+The request cancellation token still applies before commit. Afterwards, a separate three-second deadline linked to host shutdown covers the lookup and attempt. Within that budget the [sender](./backend/Notifications/SmtpEmailSender.cs) allows one second to resolve and connect and two seconds to send. Cancellation is cooperative, not a hard limit on the whole HTTP request. A late native name lookup cannot start SMTP. Lookup, preparation, transport or disposal failures produce a safe warning, not a failed decision. A lost acknowledgement could mean the server already accepted the message, so the API does not retry. A crash after commit can lose the notification ([K12](#k12)). A production transactional outbox could save a delivery job with the decision and let a worker retry independently; it would still need duplicate handling and would not guarantee inbox delivery.
+
+**Automated regression.** The [documented commands](#tests) passed 229 backend and 41 frontend tests before the change. At local revision `ebf6c35`, 246 backend and 41 frontend tests passed, none failed or skipped. Both locked restores, Release build with `-p:GenerateDocumentationFile=true` (zero warnings or errors), XML parsing (311 API and 260 test members), EF model check, `npm ci --no-audit`, lint, production build and strict type checks passed. `dotnet package list --project <project> --include-transitive --vulnerable --no-restore` reported no known vulnerabilities for either project against NuGet.org. A concurrent rebuild briefly hit a Windows file lock; the sequential rerun passed. No migration or frontend changes were required.
+
+The focused run passed 97 security, contention and notification cases. With delivery paused, a separate PostgreSQL connection saw the rejection, version 2, manager metadata and 22 restored Annual days, and acquired the employee row with `FOR UPDATE NOWAIT` before the HTTP response completed. Ten competing-writer cases passed again alongside real SMTP. After [B15](#b15), all eight boundary and Mailpit cases passed again. The [Mailpit API](https://mailpit.axllent.org/docs/api-v1/) supplied the list, individual HTML and text, and raw MIME for parsing. The transport test used dynamic loopback ports, not the Compose inbox.
+
+**Playwright and Compose.** On Windows, Docker Engine 29.10.1 and Compose 5.8.1, the agent ran project `leave26qa` with fresh synthetic credentials, separate volumes, application ports 3026 and 8126 on `localhost` and Mailpit on `127.0.0.1:8026`. Neither PostgreSQL nor SMTP had a host binding. Separate Chromium contexts submitted through the API and decided in the UI. Checks included initial dialog focus, Escape, blank rejection feedback, Tab and Enter through review and confirmation, success feedback and the empty queue. These are targeted checks, not completion of [#19](https://github.com/aspyring/leave/issues/19) or [QA44](#qa44).
+
+- The [approval](./docs/evidence/decision-email-approved.png) for request `#1` showed two Annual days for 9–11 March 2027, excluding the provisional holiday. Employee 1 still had 20 days. A repeat returned 409 with no extra capture.
+- The [rejection](./docs/evidence/decision-email-rejected.png) for `#2` showed Afternoon, 0.5 working day and the saved reason. Both email links opened the protected employee route in fresh contexts. Sign-in displayed each correct outcome, including [Employee 2's restored 15 Sick days](./docs/evidence/decision-email-employee.png). The employee cookie did not accompany requests to the inbox host.
+- After a Morning approval, three capture IDs and their bodies survived both `restart mailpit` and `up -d --no-deps --force-recreate mailpit` in the isolated project. Stopping Mailpit did not prevent backend restart or decisions. After the [resolver fix](#b15), browser fetch timings for rejection were 1,146 and 1,018 ms offline, then 82 and 19 ms online. These small samples are not the load test in [QA43](#qa43). The four offline decisions were not replayed.
+- Mailpit listed six captures. Independent SQL confirmed ten terminal rows at version 2 with manager and decision time, and verified all eight balances against allocation minus Pending and Approved usage. The final 2027 Annual balances were 19.5 and 21.5; both Sick balances were 15. The agent also built a clean local clone at `ebf6c35` as `leave26clean`, with new secrets and separate storage, and repeated both decision journeys. Only these test projects were removed. No development database or existing inbox was used.
+
 ## 10. Defects, fixes and retests
 
 The agent did not reproduce any new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. Missing self-review evidence and incomplete handover records are disclosed in [section 8](#8-task-tracking-and-evidence) and [section 11](#11-status-and-limitations), not counted as product fixes.
@@ -1505,6 +1569,7 @@ The agent did not reproduce any new defect in the mandatory workflow at [74b97ea
 | <a name="b12"></a>B12<br>[QA22](#qa22), [QA36](#qa36) | For Saturday 1 January 2028 the form reported no working days, while the API rejected the unsupported year. | Both [preview and submission](./frontend/src/components/leave-form.tsx) now check coverage after date bounds but before weekends. The [regression test](./frontend/working-days.test.mjs) passed. Chromium showed the year error and focused the start date for 1 and 3 January 2028. Sunday 7 March 2027 still focused the end date with the zero-day error. | Fixed and retested |
 | <a name="b13"></a>B13<br>[QA30](#qa30), [QA44](#qa44) | In Chromium, focus a date, press an arrow and then Enter to start a range. The arrow left focus behind and the selection moved it to the popup instead of keeping it in the grid. | The [Base Nova calendar](./frontend/src/components/ui/calendar.tsx) now attaches its focus ref to the button and keeps the same root component across selections. On retest, Enter on 9 March 2027, three right arrows and Space selected 9–12 March. Escape returned focus to the trigger. | Fixed and retested |
 | <a name="b14"></a>B14<br>[QA25](#qa25), [QA30](#qa30) | The candidate reported that selecting a half-day date, completing a range or choosing **Use this day** dismissed the calendar before the selection could be reviewed. | On 21 December 2026 the agent removed the three automatic close calls from the [date picker](./frontend/src/components/leave-date-picker.tsx). Playwright confirmed that all three paths kept the calendar open. **Done**, Escape and an outside click dismissed it without losing the chosen dates. | Fixed and retested |
+| <a name="b15"></a>B15<br>[QA54](#qa54) | With Mailpit stopped, native name resolution outlasted the SMTP connection token. Two successful rejection calls took 3,554 and 3,331 ms. | Bound the wait for resolution before connecting and observe late lookup faults without scheduling a send. With Mailpit still stopped, the rebuilt API logged timeouts and returned 200 in 1,146 and 1,018 ms. New messages were captured after recovery. | Fixed and retested |
 
 ---
 
@@ -1517,6 +1582,7 @@ The local checks covered submission, approval, rejection, cancellation and retri
 | Authentication | Verified locally | [API](#issue-8-authentication-verification) and [#12 evidence](#issue-12-frontend-authentication-verification): sign-in, restoration, role navigation, failure recovery and sign-out. |
 | Request and decision workflow | Verified locally by automation | Both browser journeys, competing managers, ambiguous writes and retained records after restart. See [#14 evidence](#issue-14-manager-frontend-verification). |
 | Access rules | Backend verified | Role and ownership checks, pending-only manager review and manager eligibility rechecks. See [#10 evidence](#issue-10-manager-endpoint-verification). |
+| [Decision email](#fr-13) | Verified locally | [Approval, rejection and outage evidence](#decision-email-verification). The dashboard remains authoritative. |
 | Frontend screens | Core workflow verified locally | [Employee](#issue-13-employee-frontend-verification) and [manager](#issue-14-manager-frontend-verification) views. [Cancellation](#issue-15-cancellation-verification) verified. [Decision metadata](#issue-16-decision-metadata-verification) verified. [Working-day consistency](#issue-18-working-day-consistency) verified. [Balances](#leave-balance-verification) verified for [#17](https://github.com/aspyring/leave/issues/17). |
 | Docker Compose startup | Verified locally | Clean clone verified on default loopback ports; see [setup evidence](#clean-checkout-verification). |
 | Migrations and sample data | Verified locally | [Balance migration and reconciliation](#leave-balance-verification), core PostgreSQL schema, startup migration, and repeatable demo account and leave-type seeding. See [issue #7 database verification](#issue-7-database-verification). |
@@ -1538,7 +1604,7 @@ The local checks covered submission, approval, rejection, cancellation and retri
 - The self-issued JWT is an assessment choice ([K3.1](#k3-1)); Microsoft [recommends standards-based OAuth/OIDC](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) for production authentication through a dedicated identity provider (OpenID Connect, or OIDC, on top of OAuth). The local HTTP exception and shared demo password are not for production; login throttling and stronger account protections are deferred ([K3.2](#k3-2), [K3.9](#k3-9)).
 - Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). Session restoration, employee request creation and manager reads and decisions check whether the account still has the expected role. The check does not lock the manager row, so a role change outside the application can still occur before the transaction commits. Employee reads still trust a validated role claim until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
 - The planned scope excludes statutory eligibility, accrual and carry-over; cross-year requests are rejected. No full legal or WCAG compliance is claimed.
-- General manager decision history is Should-have; employee-specific history and email notifications are deferred ideas. See [future ideas](#future-ideas).
+- General manager decision history is Should-have; [employee-specific history](#idea-02) is deferred. [Decision emails](#fr-13) are local, shared and best-effort, not guaranteed external delivery.
 - **A lost decision response.** If the connection drops just after a manager approves a request, it may disappear from the queue. The queue alone cannot tell the manager whether it was approved, rejected or cancelled. I would not treat an empty queue as proof of approval. A draft rejection reason is held in memory and is lost on reload, session loss or a version change. Editing is not implemented.
 
 ### Submission readiness
@@ -1581,6 +1647,8 @@ I set a flexible budget of 24 hours to divide the work across the seven calendar
 
 Actual hours have not been entered. Use the clock-in and clock-out log, including learning time, rather than the estimates above. Each TODO below represents missing evidence, not zero hours.
 
+The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). No candidate time entry was supplied for this increment.
+
 | Phase | Approx. hours |
 |---|---|
 | Planning and journey map | TODO |
@@ -1617,6 +1685,7 @@ The table records each contribution at the time it was made. A pending review re
 | Codex ([#17](https://github.com/aspyring/leave/issues/17)) | Checked the Ministry consolidation, implemented the migration, reconciliation, request changes and employee interface, and prepared the read-only upgrade report. | The agent ran the [balance checks](#leave-balance-verification). Candidate approval of the plan is not a candidate test or a review of the final code. |
 | Codex ([#43](https://github.com/aspyring/leave/issues/43)) | Researched the government notices, implemented the calendar and preview, and updated tests and this report. Context7 was unavailable; the agent consulted official EF Core and React documentation. | The candidate independently checked the two calendars and additional-day communiqué and approved the decisions. The [verification](#public-holiday-verification) was agent-executed; candidate code review remains separate. |
 | Codex ([#39](https://github.com/aspyring/leave/issues/39)) | Implemented the approved period and calendar changes, tested them and recorded [browser and database evidence](#half-day-verification). Used shadcn MCP, the Base Nova registry and published DayPicker declarations because Context7 was unavailable. | Agent checks are not candidate QA or human effort. No candidate hours supplied; review and remote delivery remain outstanding. |
+| Codex ([#26](https://github.com/aspyring/leave/issues/26)) | Checked official Mailpit and package sources when Context7 was unavailable, implemented the approved design, tested SMTP and recorded [agent evidence](#decision-email-verification). | Candidate review and actual hours remain separate. |
 
 ---
 
@@ -1649,6 +1718,7 @@ flowchart LR
             UC05([UC-05 Cancel own pending request])
             UC06([UC-06 View own yearly balances - Should])
             UC07([UC-07 Edit own pending request - Could])
+            Email([Decision email to owner - local capture])
         end
         subgraph MGR[Manager capabilities]
             direction TB
@@ -1663,6 +1733,9 @@ flowchart LR
     M --- UC02 & UC08 & UC09 & UC10 & UC11
     classDef optional stroke-dasharray: 5 4;
     class UC06,UC07,UC11 optional;
+    UC09 -. after commit .-> Email
+    UC10 -. after commit .-> Email
+    class Email optional;
 ```
 
 #### Use case traceability
@@ -1688,11 +1761,13 @@ flowchart LR
 - Submission and editing apply the date, overlap and working-day rules in [FR-07](#fr-07). [FR-09](#fr-09) (public holiday exclusion; Should) is part of the automatic day calculation, and [FR-12](#fr-12) (half days; Could) is a request-form option, not an independent user goal. Editing remains conditional on [FR-11](#fr-11). Balance validation, reservation and restoration are internal behaviour of the relevant use cases under [FR-08](#fr-08).
 - Approval and rejection are distinct user goals. Rejection reason and decision metadata are mandatory parts of the corresponding successful decision, not standalone use cases. Decisions, cancellation and edits are permitted only while Pending; request versions, transactions and employee-level locks protect state and integrity ([NFR-05](#nfr-05)). A stale decision requires a fresh review. Terminal outcomes remain final.
 - The UI provides confirmation dialogs for terminal actions, inline validation, loading/empty states and persistent errors as specified in [NFR-06](#nfr-06). A failed action does not imply a saved change.
-- Email notifications ([IDEA-01](#idea-01)) and employee-specific manager leave history ([IDEA-02](#idea-02)) remain [future ideas](#future-ideas) and are deliberately excluded from the diagram. No administrator, payroll system or external holiday API is assumed.
+- [IDEA-01](#idea-01) was added as [FR-13](#fr-13) on 21 December. The dashed links show optional post-commit capture, not a prerequisite for [UC-09](#uc-09) or [UC-10](#uc-10). [Employee-specific history](#idea-02) remains outside this diagram.
 
 Keep this model consistent with the [requirements](#39-requirements), [journey](#6-the-journey) and [QA record](#9-qa-record). The use case model was reviewed before ER design; see the QA record for executed checks. Update the model if optional scope is deferred or the shipped implementation differs.
 
 ### 13.2 Entity relationship diagram
+
+The email change adds no application entity. The existing request, owner and deciding manager supply the content. Mailpit's separate capture file is not an application delivery ledger ([D58](#d58)).
 
 **Relational model - candidate-approved design choices.** The [balance migration](./backend/Data/Migrations/20261219004915_AddLeaveBalances.cs) now implements the balance table. The [holiday migration](./backend/Data/Migrations/20261220231420_AddPublicHolidays.cs) implements the shared calendar. See the [use cases](#131-use-case-diagram), [business rules](#34-proposed-rules) and [requirements](#39-requirements).
 
@@ -1887,6 +1962,11 @@ classDiagram
     EmployeeLeaveController ..> LeaveRequestService
     EmployeeLeaveController ..> LeaveBalanceService
     ManagerLeaveController ..> LeaveRequestService
+    ManagerLeaveController ..> LeaveDecisionNotificationService : after commit
+    LeaveDecisionNotificationService ..> AppDbContext : read saved decision
+    LeaveDecisionNotificationService ..> LeaveDecisionEmailTemplate
+    LeaveDecisionNotificationService ..> IEmailSender
+    IEmailSender <|.. SmtpEmailSender
     LeaveRequestService ..> LeaveCalculator
     LeaveRequestService ..> LeaveBalanceService
     LeaveRequestService ..> TimeProvider
@@ -2004,6 +2084,7 @@ flowchart LR
     P -->|Own requests, outcomes and yearly balances| E
     M -->|Queue queries and reviewed decisions| P
     P -->|Request details and decision results| M
+    P -. Decision email after commit .-> MP[Local Mailpit inbox]
     E -->|Sign-out request| P
     M -->|Sign-out request| P
     P -->|Session cleared| E
@@ -2055,6 +2136,10 @@ flowchart TB
     P1 -->|Session cleared| E
     M -->|Queue queries and decisions with version| P1
     P1 -->|Queue, details and action results| M
+    P3 -. Committed reference .-> Notify[Decision email service]
+    D1 -->|Owner mailbox and display names| Notify
+    D2 -->|Saved revision, decision and original charge| Notify
+    Notify -. Internal SMTP .-> MP[Local Mailpit inbox]
     M -->|Sign-out request| P1
     P1 -->|Session cleared| M
 ```
@@ -2109,7 +2194,7 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 |---|---|---|---|
 | <a name="f1"></a>F1 - Sign in and restore session | The guest sends credentials directly to the API with the required origin and header. AuthService checks the password hash. ASP.NET Core sets the HttpOnly JWT cookie. On reload, the browser uses the cookie to retrieve safe account details. | Successful sign-in opens the correct dashboard. Invalid credentials do not start a session. Expiry requires a new sign-in. | [FR-01](#fr-01), [NFR-04](#nfr-04), [QA10](#qa10), [QA34](#qa34), [QA35](#qa35) |
 | <a name="f2"></a>F2 - Employee submission | The browser sends the type, dates and selected day part ([FR-12](#fr-12), [QA25](#qa25)). The API identifies the employee. Within one transaction, the service locks the employee row, validates the current data, checks period conflicts and reserves the holiday-aware charge for the requested year. | The API saves the Pending request and returns its DTO. Invalid input or conflicts leave no partial changes. | [FR-02](#fr-02), [FR-07](#fr-07), [FR-08](#fr-08), [QA1](#qa1), [QA17](#qa17), [QA20](#qa20), [QA39](#qa39) |
-| <a name="f3"></a>F3 - Manager review and decision | The manager reviews the Pending request and submits that version with the decision. Rejection requires a reason. The service locks the employee row, checks the state and version again and records the manager and UTC time. Only rejection restores a balance. | The API commits one decision or returns 409 for a stale or final request. It cannot apply the same decision or balance change twice. | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05), [QA2](#qa2), [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
+| <a name="f3"></a>F3 - Manager review and decision | The manager reviews the Pending request and submits that version with the decision. Rejection requires a reason. The service locks the employee row, checks the state and version again and records the manager and UTC time. Only rejection restores a balance. | The API commits one decision or returns 409 for a stale or final request. After commit the API attempts [local capture](#fr-13). It cannot apply the same decision or balance change twice. | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05), [QA2](#qa2), [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
 | <a name="f4"></a>F4 - Employee returns later | The employee signs in again if necessary. The API retrieves only that employee’s requests, with saved outcomes and any available balances. | The UI shows saved values without exposing other employees’ records. | [FR-03](#fr-03), [QA5](#qa5), [QA9](#qa9), [QA2](#qa2), [QA3](#qa3) |
 | <a name="f5"></a>F5 - Cancel or edit | The owner asks to cancel or, if available, edit a request. The service locks the employee row, checks that the request is Pending and validates any edit. Any balance adjustment or restoration belongs to the same transaction. | The API returns the updated DTO and version or rejects the change without modifying the record. | [FR-06](#fr-06), [FR-11](#fr-11), [QA15](#qa15), [QA23](#qa23), [QA24](#qa24) |
 | <a name="f6"></a>F6 - Optional read flows | Employees see their own yearly allocations after role and ownership checks. Shared manager decision history remains deferred. | The UI handles loading and errors independently of request history. A manager could not select an employee for a separate history view. | [FR-08](#fr-08), [FR-10](#fr-10), [QA19](#qa19), [QA12](#qa12), [QA38](#qa38), [QA46](#qa46) |

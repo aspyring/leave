@@ -15,6 +15,17 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       FrontendOrigin: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      # The API never waits for Mailpit at startup. Only local assessment capture is supported.
+      DecisionEmail__Enabled: ${DECISION_EMAIL_ENABLED:-true}
+      DecisionEmail__SmtpHost: mailpit
+      DecisionEmail__SmtpPort: "1025"
+      DecisionEmail__SecurityMode: LocalMailpit
+      DecisionEmail__SenderAddress: ${MAIL_FROM_ADDRESS:-leave@example.test}
+      DecisionEmail__SenderName: ${MAIL_FROM_NAME:-Leave Management}
+      DecisionEmail__ApplicationUrl: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      DecisionEmail__ConnectTimeoutSeconds: "1"
+      DecisionEmail__SendTimeoutSeconds: "2"
+      DecisionEmail__OverallTimeoutSeconds: "3"
       # Both settings are needed for local loopback HTTP. They are not a production transport policy.
       ASPNETCORE_ENVIRONMENT: LocalAssessment
       Authentication__AllowLocalHttp: "true"
@@ -34,6 +45,21 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Keep SMTP inside Compose. Use 127.0.0.1 rather than localhost in the reviewer browser
+  # so its requests to Mailpit's API do not carry the application's localhost cookie.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      TZ: Indian/Mauritius
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "500"
+      MP_MAX_AGE: "7d"
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:8025:8025"
+    volumes:
+      - mailpit-data:/data
 
   db:
     # Keep the PostgreSQL release aligned with the integration test container.
@@ -56,3 +82,4 @@ services:
 
 volumes:
   postgres-data:
+  mailpit-data:

@@ -14,10 +14,10 @@ using static Leave.Api.Tests.ManagerLeaveTestData;
 namespace Leave.Api.Tests;
 
 /// <summary>Tests stale reviews and rollback when independent reviewers or employee submissions contend.</summary>
-public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, IDisposable
+public sealed class ManagerLeaveConcurrencyTests : IClassFixture<NotificationFixture>, IDisposable
 {
     /// <summary>The class fixture that owns the isolated test host and clock.</summary>
-    private readonly ApiFixture fixture;
+    private readonly NotificationFixture fixture;
     /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource DataSource => fixture.Factory.Services.GetRequiredService<NpgsqlDataSource>();
     /// <summary>The synthetic request date reserved for these cases.</summary>
@@ -25,7 +25,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
 
     /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
     /// <param name="fixture">The isolated host and database shared by this test class.</param>
-    public ManagerLeaveConcurrencyTests(ApiFixture fixture)
+    public ManagerLeaveConcurrencyTests(NotificationFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
@@ -104,6 +104,10 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         var outcome = await winner.Content.ReadFromJsonAsync<LeaveRequestResponse>();
         Assert.Equal(saved.DecidedById, outcome!.DecidedById);
         Assert.Equal(saved.Version, outcome.Version);
+        var email = Assert.Single(fixture.ForRequest(id));
+        Assert.Contains(firstWon ? "Demo Manager" : "Second reviewer", email.TextBody);
+        Assert.Equal($"Leave request #{id} {saved.Status.ToString().ToLowerInvariant()}", email.Subject);
+        if (!approved) Assert.Contains(saved.RejectionReason!, email.TextBody);
         await BalanceAssertions.CheckAsync(fixture);
     }
 
@@ -143,6 +147,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         using var response = await pending;
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         before.Version++;
+        Assert.Empty(fixture.ForRequest(id));
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
         await BalanceAssertions.CheckAsync(fixture);
     }
@@ -211,6 +216,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         using var independent = await DecideAsync(manager, other, "approve", input);
         Assert.Equal(HttpStatusCode.OK, independent.StatusCode);
         using var timeout = await waiting;
+        Assert.Empty(fixture.ForRequest(id));
         Assert.Equal(HttpStatusCode.InternalServerError, timeout.StatusCode);
         Assert.Equal("application/problem+json", timeout.Content.Headers.ContentType?.MediaType);
         Assert.Equivalent(before, await ReadRequestAsync(fixture, id), strict: true);
@@ -248,6 +254,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<ApiFixture>, ID
         try
         {
             using var failed = await DecideAsync(manager, id, "reject", input);
+            Assert.Empty(fixture.ForRequest(id));
             Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
             var body = await failed.Content.ReadAsStringAsync();
             Assert.DoesNotContain("Synthetic update failure marker", body);

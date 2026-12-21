@@ -2,6 +2,7 @@
 using Leave.Api.Auth;
 using Leave.Api.Data;
 using Leave.Api.Leave;
+using Leave.Api.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Cors.Infrastructure;
@@ -30,6 +31,13 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton(new LeaveAllocations(2026, 2027));
 builder.Services.AddScoped<LeaveBalanceService>();
 builder.Services.AddScoped<LeaveRequestService>();
+builder.Services.AddScoped<LeaveDecisionNotificationService>();
+builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
+builder.Services.AddOptions<DecisionEmailOptions>()
+    .BindConfiguration("DecisionEmail")
+    .Validate<IWebHostEnvironment, BrowserSecurity>((options, environment, browser) =>
+        options.IsValid(environment.EnvironmentName, browser.Origin), "Invalid local decision email configuration.")
+    .ValidateOnStart();
 // Protect endpoints by default. Anonymous actions must opt out explicitly, while role policies narrow
 // access further.
 builder.Services.AddAuthorizationBuilder()

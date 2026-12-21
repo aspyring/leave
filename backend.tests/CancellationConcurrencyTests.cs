@@ -12,10 +12,10 @@ namespace Leave.Api.Tests;
 /// Exercises cancellation against competing writes and database failures using independently authenticated
 /// clients.
 /// </summary>
-public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, IDisposable
+public sealed class CancellationConcurrencyTests : IClassFixture<NotificationFixture>, IDisposable
 {
     /// <summary>The class fixture that owns the isolated test host and clock.</summary>
-    private readonly ApiFixture fixture;
+    private readonly NotificationFixture fixture;
     /// <summary>The host connection pool used for independent blocking transactions and fault injection.</summary>
     private NpgsqlDataSource DataSource => fixture.Factory.Services.GetRequiredService<NpgsqlDataSource>();
     /// <summary>The synthetic request date reserved for these cases.</summary>
@@ -23,7 +23,7 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
 
     /// <summary>Fixes the business date and token clock before creating authenticated clients.</summary>
     /// <param name="fixture">The isolated host and database shared by this test class.</param>
-    public CancellationConcurrencyTests(ApiFixture fixture)
+    public CancellationConcurrencyTests(NotificationFixture fixture)
     {
         this.fixture = fixture;
         fixture.Clock.Now = Now;
@@ -89,6 +89,9 @@ public sealed class CancellationConcurrencyTests : IClassFixture<ApiFixture>, ID
         }
         var saved = await ReadRequestAsync(fixture, id);
         Assert.Equal(expected, saved.Status);
+        if (expected == LeaveStatus.Cancelled) Assert.Empty(fixture.ForRequest(id));
+        else Assert.Equal($"Leave request #{id} {expected.ToString().ToLowerInvariant()}",
+            Assert.Single(fixture.ForRequest(id)).Subject);
         Assert.Equal(2, saved.Version);
         Assert.Equal(expected == LeaveStatus.Rejected ? "Coverage" : null, saved.RejectionReason);
         Assert.Equal(expected != LeaveStatus.Cancelled, saved.DecidedById.HasValue);
