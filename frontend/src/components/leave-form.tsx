@@ -4,13 +4,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LeaveDatePicker } from "@/components/leave-date-picker";
 import { ApiError } from "@/lib/api";
 import { allocationYears } from "@/lib/balances";
 import { getHolidays, submitRequest } from "@/lib/employee";
 import { LeaveBalances } from "@/components/leave-balances";
 import { duration } from "@/components/request-details";
-import { assessDates, isWeekend, type HolidayCalendar } from "@/lib/working-days";
+import { assessDates, isWeekend, todayInMauritius, type HolidayCalendar } from "@/lib/working-days";
 import type { LeaveInput } from "@/lib/leave";
 
 /**
@@ -76,7 +76,23 @@ export function LeaveForm({ year, back, submitted }: {
   const [errors, setErrors] = useState<Errors>({});
   const [dates, setDates] = useState({ startDate: "", endDate: "" });
   const selectedYear = dates.startDate ? Number(dates.startDate.slice(0, 4)) : year;
-  const calendar = useHolidays(selectedYear);
+  // Two small annual snapshots keep browsing independent from the selected balance year.
+  const calendars: Record<number, ReturnType<typeof useHolidays>> = {
+    [allocationYears[0]]: useHolidays(allocationYears[0]),
+    [allocationYears[1]]: useHolidays(allocationYears[1]),
+  };
+  const calendar = calendars[selectedYear];
+  const [today, setToday] = useState(() => todayInMauritius());
+  useEffect(() => {
+    // Reassess open forms across midnight and after a suspended tab becomes visible.
+    const update = () => setToday(todayInMauritius());
+    const timer = setInterval(update, 30000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
 
   /** Use the same validation order for the preview and the actual fields read on submission. */
   function checkDates(start: string, end: string) {
@@ -111,8 +127,7 @@ export function LeaveForm({ year, back, submitted }: {
     if (saving || pending || uncertain) return;
     const fields = new FormData(event.currentTarget);
     const leaveTypeCode = fields.get("leaveTypeCode");
-    const startDate = String(fields.get("startDate") ?? "");
-    const endDate = String(fields.get("endDate") ?? "");
+    const { startDate, endDate } = dates;
     const invalid = checkDates(startDate, endDate).errors;
     setAttempt(count => count + 1);
     setFailure("");
@@ -174,20 +189,10 @@ export function LeaveForm({ year, back, submitted }: {
           </select>
           {errors.leaveTypeCode && <p id="type-error" role="alert" className="text-destructive">{errors.leaveTypeCode}</p>}
         </div>
-        {(["startDate", "endDate"] as const).map(field => (
-          <div key={field} className="min-w-0 space-y-2">
-            <label htmlFor={field} className="font-medium">{field === "startDate" ? "Start date" : "End date"}</label>
-            <Input type="date" id={field} name={field} required max="9999-12-30"
-              aria-invalid={!!errors[field]} aria-describedby={errors[field] ? `${field}-error` : undefined}
-              onChange={event => {
-                setDates({ ...dates, [field]: event.currentTarget.value });
-                setErrors({});
-              }}
-              className="h-11 border-neutral-500 px-3" />
-            {errors[field] && <p id={`${field}-error`} role="alert" className="text-destructive">{errors[field]}</p>}
-          </div>
-        ))}
-        <output htmlFor="startDate endDate" className="font-medium sm:col-span-2">
+        <LeaveDatePicker dates={dates} today={today} calendars={calendars}
+          change={next => { setDates(next); setErrors({}); }}
+          error={errors.startDate ?? errors.endDate} />
+        <output htmlFor="dates" className="font-medium sm:col-span-2">
           {errors.startDate || errors.endDate ? null
             : !dates.startDate || !dates.endDate ? "Select both dates to estimate working days."
             : preview.days ? `Estimated duration: ${duration(preview.days)}.`

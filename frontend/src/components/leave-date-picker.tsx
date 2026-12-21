@@ -1,0 +1,123 @@
+"use client";
+
+import { useState, type ComponentProps } from "react";
+import { CalendarDays } from "lucide-react";
+import { labelDayButton } from "react-day-picker";
+import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { allocationYears } from "@/lib/balances";
+import { calendarDate, calendarKey, displayDate } from "@/lib/calendar-date";
+import { isWeekend, type HolidayCalendar } from "@/lib/working-days";
+
+/** Selection stays date-only; an empty end means the range is not complete. */
+export type Dates = { startDate: string; endDate: string };
+
+/** Each displayed year has its own validated snapshot and retry action. */
+type CalendarState = { rows?: HolidayCalendar; failed: boolean; retry: () => void };
+
+/** Keeps browsing independent from the request dates used for the balance preview. */
+type PickerProps = {
+  dates: Dates;
+  change: (dates: Dates) => void;
+  today: string;
+  calendars: Record<number, CalendarState>;
+  error?: string;
+};
+
+/** Preserve DayPicker's focus and selection handling while adding non-colour day markers. */
+function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof CalendarDayButton>) {
+  return (
+    <CalendarDayButton {...props} modifiers={modifiers}>
+      {children}
+      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold text-amber-800">
+        ◆{modifiers.provisional && "*"}
+      </small>}
+    </CalendarDayButton>
+  );
+}
+
+/** Select inclusive dates in Mauritius. Non-working endpoints remain valid for full-day ranges. */
+export function LeaveDatePicker({ dates, change, today, calendars, error }: PickerProps) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const calendar = calendars[Number(month.slice(0, 4))];
+  const { startDate, endDate } = dates;
+  const from = startDate ? calendarDate(startDate) : undefined;
+  const to = endDate ? calendarDate(endDate) : undefined;
+  const summary = startDate ? displayDate(startDate) + (endDate === startDate ? "" :
+    endDate ? " – " + displayDate(endDate) : " – Choose end date") : "Choose dates";
+  const holidays = [...(calendar?.rows ?? [])].filter(([date]) => date.startsWith(month));
+
+  /** Use the date's own year even when navigating at the December/January boundary. */
+  function holiday(date: Date) {
+    const key = calendarKey(date);
+    return calendars[Number(key.slice(0, 4))]?.rows?.get(key);
+  }
+
+  return (
+    <div className="min-w-0 space-y-2 sm:col-span-2">
+      <span id="dates-label" className="font-medium">Leave dates</span>
+      <Popover open={open} onOpenChange={next => {
+        if (next) setMonth((startDate || today).slice(0, 7));
+        setOpen(next);
+      }}>
+        <PopoverTrigger render={<Button id="dates" type="button" variant="outline"
+          aria-labelledby="dates-label dates-value" aria-invalid={!!error} aria-describedby={error ? "dates-error" : undefined}
+          className="h-auto min-h-11 w-full justify-start border-neutral-500 px-3 text-left font-normal whitespace-normal" />}>
+          <CalendarDays aria-hidden /><span id="dates-value">{summary}</span>
+        </PopoverTrigger>
+        <PopoverContent align="start" aria-label="Choose leave dates"
+          className="max-h-[min(90dvh,var(--available-height))] w-[min(22rem,92vw)] gap-2 overflow-y-auto p-3">
+          <Calendar
+            mode="range" resetOnSelect excludeDisabled={false}
+            selected={from ? { from, to } : undefined}
+            onSelect={range => {
+              change({ startDate: range?.from ? calendarKey(range.from) : "", endDate: range?.to ? calendarKey(range.to) : "" });
+              if (range?.to) setOpen(false);
+            }}
+            timeZone="Indian/Mauritius" weekStartsOn={1} today={calendarDate(today)}
+            month={calendarDate(month + "-01")} onMonthChange={date => setMonth(calendarKey(date).slice(0, 7))}
+            startMonth={calendarDate(allocationYears[0] + "-01-01")}
+            endMonth={calendarDate(allocationYears[allocationYears.length - 1] + "-12-01")}
+            showOutsideDays={false} captionLayout="dropdown" navLayout="after" autoFocus
+            disabled={date => calendarKey(date) < today}
+            className="w-full p-0 [--cell-size:min(2.65rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
+            classNames={{ disabled: "text-muted-foreground", today: "rounded-md ring-1 ring-teal-700" }}
+            components={{ DayButton: MarkedDay }}
+            modifiers={{
+              weekend: date => isWeekend(new Date(calendarKey(date))),
+              holiday: date => !!holiday(date),
+              provisional: date => !!holiday(date)?.provisional,
+            }}
+            modifiersClassNames={{ weekend: "bg-slate-100 underline decoration-dotted", holiday: "bg-amber-50" }}
+            labels={{ labelDayButton: (date, flags, options, lib) => {
+              const entry = holiday(date);
+              return [labelDayButton(date, flags, options, lib), flags.weekend && "weekend", entry?.name,
+                entry?.provisional && "provisional date", !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
+            } }}
+          />
+          <div className="space-y-1 border-t pt-2 text-xs leading-5">
+            <p><span className="font-medium text-amber-900">◆ Holiday</span> · * Provisional · <u className="decoration-dotted">Weekend</u></p>
+            {calendar?.rows ? <ul aria-label="Holidays this month">
+              {!holidays.length && <li>No public holidays this month.</li>}
+              {holidays.map(([date, entry]) => <li key={date}>
+                <strong>{Number(date.slice(-2))}</strong> — {entry.name}{entry.provisional && " (provisional date, subject to confirmation)"}
+              </li>)}
+            </ul> : calendar?.failed ? <Button type="button" variant="outline" onClick={calendar.retry}>Retry holidays</Button>
+              : <p role="status">Loading holidays…</p>}
+          </div>
+          <p role="status" className="text-sm">{summary}</p>
+          <div className="flex justify-between">
+            <Button type="button" variant="ghost" onClick={() => change({ startDate: "", endDate: "" })}>Clear dates</Button>
+            {startDate && !endDate ? <Button type="button" onClick={() => {
+              change({ startDate, endDate: startDate });
+              setOpen(false);
+            }}>Use this day</Button> : <Button type="button" variant="outline" onClick={() => setOpen(false)}>Done</Button>}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {error && <p id="dates-error" role="alert" className="text-destructive">{error}</p>}
+    </div>
+  );
+}
