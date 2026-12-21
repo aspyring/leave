@@ -12,6 +12,12 @@ public class NotificationFixture : ApiFixture, IEmailSender
     /// <summary>Captures the exact messages passed to the sender, including failed attempts.</summary>
     internal ConcurrentQueue<MimeMessage> Attempts { get; } = new();
 
+    /// <summary>Separates cases sharing a class fixture without clearing another request's observations.</summary>
+    /// <param name="id">The generated request key.</param>
+    /// <returns>All attempts for this reference, including duplicate submissions.</returns>
+    internal IEnumerable<MimeMessage> ForRequest(long id) =>
+        Attempts.Where(message => message.Subject?.StartsWith($"Leave request #{id} ", StringComparison.Ordinal) == true);
+
     /// <summary>Allows a test to pause or fail the sender after it has observed the message.</summary>
     internal Func<CancellationToken, Task> Deliver { get; set; } = _ => Task.CompletedTask;
 
