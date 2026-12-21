@@ -9,14 +9,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
-import type { LeaveRequest } from "@/lib/leave";
 import { decide, type Decision, type PendingRequest } from "@/lib/manager";
 
 /**
- * A confirmed decision carries a receipt. A failure may retain a rejection draft bound to the
+ * Confirmed decisions use the shared notification. A failure may retain a draft bound to the
  * exact request and version.
  */
-export type ReviewResult = { saved: LeaveRequest; draft?: never } | {
+export type ReviewResult = {
   message: string;
   draft?: { id: number; version: number; reason: string };
 };
@@ -63,7 +62,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
       const saved = await decide(request, rejecting ? { action, reason } : { action });
       if (!popup.current) return;
       notify(`Request #${id} ${saved.status.toLowerCase()}.`);
-      finish({ saved });
+      finish();
     } catch (cause) {
       if (!popup.current) return;
       const status = cause instanceof ApiError ? cause.status : null;
@@ -90,7 +89,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
 
       // The write may have committed. Discard the confirmation, never replay it.
       finish({
-        message: `Could not confirm the decision for request #${id}. Check the queue and review it again if still pending.`,
+        message: `Could not confirm the decision for request #${id}. Check decision history and the pending queue before trying again.`,
         draft: rejecting ? { id, version, reason } : undefined,
       });
     }

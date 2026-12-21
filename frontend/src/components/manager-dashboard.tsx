@@ -159,8 +159,7 @@ export function ManagerDashboard() {
   const [result, setResult] = useState<ReviewResult>();
 
   /**
-   * Returns to a freshly loaded queue with a receipt or recovery message, or neither for ordinary
-   * navigation.
+   * Returns to a freshly loaded queue after a confirmed decision or with recovery guidance on failure.
    */
   function finish(outcome?: ReviewResult) {
     setResult(outcome);
@@ -191,16 +190,9 @@ export function ManagerDashboard() {
           )}
         </div>
       </div>
-      {id === null && result && ("saved" in result ? (
-        <div role="status" className="space-y-2">
-          <p className="font-medium">Decision saved for request #{result.saved.id}</p>
-          <RequestDetails request={result.saved} />
-        </div>
-      ) : <p role="alert" className="text-sm text-destructive">{result.message}</p>)}
-      <ManagerView history={history} key={`${history}:${id}:${revision}`} id={id} open={nextId => {
-        if (result && "saved" in result) setResult(undefined);
-        setId(nextId);
-      }} finish={finish} draft={result?.draft} />
+      {id === null && result && <p role="alert" className="text-sm text-destructive">{result.message}</p>}
+      <ManagerView history={history} key={`${history}:${id}:${revision}`} id={id}
+        open={setId} finish={finish} draft={result?.draft} />
     </section>
   );
 }
