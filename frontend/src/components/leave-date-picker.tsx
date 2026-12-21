@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { CalendarDays } from "lucide-react";
 import { labelDayButton, type DateRange } from "react-day-picker";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -50,6 +50,7 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
  * Selection updates the preview immediately; only Done or explicit dismissal closes the popover.
  */
 export function LeaveDatePicker({ dates, change, today, calendars, error, half, requests }: PickerProps) {
+  const summaryRef = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   // Keep navigation inside the allocation window even after the final supported year.
   const lastMonth = allocationYears[allocationYears.length - 1] + "-12";
@@ -88,7 +89,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
           <CalendarDays aria-hidden /><span id="dates-value">{summary}</span>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Choose leave dates" initialFocus={false}
-          className="max-h-[min(90dvh,var(--available-height))] w-[min(20rem,92vw)] gap-2 overflow-y-auto p-3">
+          className="max-h-[min(90dvh,var(--available-height))] w-[min(24rem,94vw)] gap-2 overflow-y-auto p-3">
           <Calendar
             {...(half ? {
               mode: "single" as const, selected: from,
@@ -115,7 +116,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
                 ? booked === "FullDay" || !!holiday(date) || isWeekend(new Date(calendarKey(date)))
                 : !!booked);
             }}
-            className="w-full p-0 [--cell-size:min(2.35rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
+            className="w-full p-0 [--cell-size:min(2.75rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
             classNames={{
               week: "mt-1 flex w-full",
               disabled: "text-muted-foreground [&_button:disabled]:opacity-100 [&_button]:line-through",
@@ -139,25 +140,28 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
                 flags.pm && "afternoon booked", flags.booked && "fully booked", !requests && "bookings unknown", !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
             } }}
           />
-          <div className="space-y-1 border-t pt-2 text-xs leading-5">
+          <div className="space-y-1 border-t pt-2 text-[0.8125rem] leading-5">
             <p><span className="font-medium text-warning">◆ Holiday</span> · * Provisional · <u className="decoration-dotted">Weekend</u></p>
-            <p>{requests ? "AM / PM = period booked · × = fully booked" : "Bookings unknown. The server will check."}</p>
+            <p>{requests ? "AM / PM = period booked · × = fully booked" : "Bookings unavailable."}</p>
             {calendar?.rows ? <ul aria-label="Holidays this month">
               {!holidays.length && <li>No public holidays this month.</li>}
               {holidays.map(([date, entry]) => <li key={date}>
                 <strong>{Number(date.slice(-2))}</strong> — {entry.name}{entry.provisional && " (provisional date, subject to confirmation)"}
               </li>)}
-            </ul> : calendar?.failed ? <p role="alert">Holidays unavailable. <Button type="button" variant="outline" onClick={calendar.retry}>Retry holidays</Button></p>
+            </ul> : calendar?.failed ? <p role="alert">Holidays unavailable. <Button type="button" variant="outline" onClick={() => {
+                summaryRef.current?.focus();
+                calendar.retry();
+              }}>Retry holidays</Button></p>
               : <p role="status">Loading holidays…</p>}
           </div>
-          <p role="status" className="text-sm">{summary}</p>
+          <p ref={summaryRef} tabIndex={-1} role="status" className="rounded-lg bg-accent p-2 text-sm">{summary}</p>
           <div className="flex justify-between">
             <Button type="button" variant="ghost" onClick={() => change({ startDate: "", endDate: "" })}>Clear dates</Button>
-            {startDate && !endDate ? (
-              <Button type="button" onClick={() => change({ startDate, endDate: startDate })}>Use this day</Button>
-            ) : (
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Done</Button>
-            )}
+            <Button type="button" onClick={() => {
+              // Keep this button mounted and the popover open when completing a one-day range.
+              if (startDate && !endDate) change({ startDate, endDate: startDate });
+              else setOpen(false);
+            }}>{startDate && !endDate ? "Use this day" : "Done"}</Button>
           </div>
         </PopoverContent>
       </Popover>
