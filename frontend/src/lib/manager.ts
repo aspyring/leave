@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api";
-import { checkDetails, readRequest, type LeaveDetails } from "@/lib/leave";
+import { checkDetails, readRequest, type LeaveRequest, type LeaveDetails } from "@/lib/leave";
 
 /** The actionable queue projection includes employee identity but no decision history. */
 export type PendingRequest = LeaveDetails & {
@@ -61,4 +61,32 @@ export async function decide({ id, version: reviewedVersion }: PendingRequest, d
     throw new Error("Unexpected decision response");
   }
   return saved;
+}
+
+/** A decided request with the identities needed for shared, read-only history. */
+export type HistoricalRequest = LeaveRequest & {
+  employeeId: number;
+  employeeDisplayName: string;
+  managerDisplayName: string;
+  status: "Approved" | "Rejected";
+};
+
+/** Validates the saved receipt and flattens it for the shared list and detail components. */
+export async function listHistory(signal: AbortSignal): Promise<HistoricalRequest[]> {
+  const response = await apiRequest(`${path}/history`, { method: "GET", signal });
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error("Unexpected history response");
+  return rows.map(({ request, employeeId, employeeDisplayName, managerDisplayName }): HistoricalRequest => {
+    const saved = readRequest(request);
+    const { status, rejectionReason } = saved;
+    if (!Number.isSafeInteger(employeeId) ||
+        typeof employeeDisplayName !== "string" || !employeeDisplayName.trim() ||
+        typeof managerDisplayName !== "string" || !managerDisplayName.trim() ||
+        !saved.decidedAt || saved.decidedById === null ||
+        (status !== "Approved" && status !== "Rejected") ||
+        (status === "Approved" ? rejectionReason !== null : !rejectionReason?.trim())) {
+      throw new Error("Unexpected historical request");
+    }
+    return { ...saved, status, employeeId, employeeDisplayName, managerDisplayName };
+  });
 }
