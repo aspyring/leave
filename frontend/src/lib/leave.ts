@@ -11,12 +11,12 @@ export type LeaveInput = {
   leaveTypeCode: "Annual" | "Sick";
   startDate: string;
   endDate: string;
+  dayPart: DayPart;
 };
 
 /** Shared snapshot data. Keep the server version with the details the user actually reviewed. */
 export type LeaveDetails = LeaveInput & {
   id: number;
-  dayPart: DayPart;
   daysTaken: number;
   status: "Pending" | "Approved" | "Rejected" | "Cancelled";
   createdAt: string;

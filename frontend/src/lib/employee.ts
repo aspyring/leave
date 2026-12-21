@@ -52,13 +52,18 @@ export async function cancelRequest({ id, version }: LeaveRequest) {
 }
 
 /**
- * Sends dates and category only. The returned snapshot supplies the authoritative duration, status
+ * Sends only the dates, category and explicit period. The returned snapshot supplies the authoritative duration, status
  * and identifier.
  */
-export async function submitRequest({ leaveTypeCode, startDate, endDate }: LeaveInput) {
+export async function submitRequest({ leaveTypeCode, startDate, endDate, dayPart }: LeaveInput) {
   const response = await apiRequest(path, {
     method: "POST",
-    body: { leaveTypeCode, startDate, endDate },
+    body: { leaveTypeCode, startDate, endDate, dayPart },
   });
-  return readRequest(await response.json());
+  const saved = readRequest(await response.json());
+  if (saved.leaveTypeCode !== leaveTypeCode || saved.startDate !== startDate || saved.endDate !== endDate ||
+      saved.dayPart !== dayPart || saved.status !== "Pending" || saved.version !== 1) {
+    throw new Error("Unexpected submission receipt");
+  }
+  return saved;
 }

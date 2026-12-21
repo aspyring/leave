@@ -2,10 +2,11 @@
 
 import { useState, type ComponentProps } from "react";
 import { CalendarDays } from "lucide-react";
-import { labelDayButton } from "react-day-picker";
+import { labelDayButton, type DateRange } from "react-day-picker";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { occupied, type Occupancy } from "@/lib/leave-availability";
 import { allocationYears } from "@/lib/balances";
 import { calendarDate, calendarKey, displayDate } from "@/lib/calendar-date";
 import { isWeekend, type HolidayCalendar } from "@/lib/working-days";
@@ -19,6 +20,8 @@ type CalendarState = { rows?: HolidayCalendar; failed: boolean; retry: () => voi
 /** Keeps browsing independent from the request dates used for the balance preview. */
 type PickerProps = {
   dates: Dates;
+  half: boolean;
+  requests?: Occupancy[];
   change: (dates: Dates) => void;
   today: string;
   calendars: Record<number, CalendarState>;
@@ -30,6 +33,11 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
   return (
     <CalendarDayButton {...props} modifiers={modifiers}>
       {children}
+      {(modifiers.am || modifiers.pm || modifiers.booked) && (
+        <small aria-hidden className="absolute bottom-0.5 text-[10px] font-bold leading-none">
+          {modifiers.booked ? "×" : modifiers.am ? "AM" : "PM"}
+        </small>
+      )}
       {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold text-amber-800">
         ◆{modifiers.provisional && "*"}
       </small>}
@@ -38,7 +46,7 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
 }
 
 /** Select inclusive dates in Mauritius. Non-working endpoints remain valid for full-day ranges. */
-export function LeaveDatePicker({ dates, change, today, calendars, error }: PickerProps) {
+export function LeaveDatePicker({ dates, change, today, calendars, error, half, requests }: PickerProps) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(today.slice(0, 7));
   const calendar = calendars[Number(month.slice(0, 4))];
@@ -55,9 +63,15 @@ export function LeaveDatePicker({ dates, change, today, calendars, error }: Pick
     return calendars[Number(key.slice(0, 4))]?.rows?.get(key);
   }
 
+  /** An occupied half blocks a full day but leaves its opposite selectable. */
+  function booking(date: Date) {
+    const key = calendarKey(date);
+    return occupied(requests, key, key);
+  }
+
   return (
     <div className="min-w-0 space-y-2 sm:col-span-2">
-      <span id="dates-label" className="font-medium">Leave dates</span>
+      <span id="dates-label" className="font-medium">{half ? "Leave date" : "Leave dates"}</span>
       <Popover open={open} onOpenChange={next => {
         if (next) setMonth((startDate || today).slice(0, 7));
         setOpen(next);
@@ -70,22 +84,40 @@ export function LeaveDatePicker({ dates, change, today, calendars, error }: Pick
         <PopoverContent align="start" aria-label="Choose leave dates"
           className="max-h-[min(90dvh,var(--available-height))] w-[min(22rem,92vw)] gap-2 overflow-y-auto p-3">
           <Calendar
-            mode="range" resetOnSelect excludeDisabled={false}
-            selected={from ? { from, to } : undefined}
-            onSelect={range => {
-              change({ startDate: range?.from ? calendarKey(range.from) : "", endDate: range?.to ? calendarKey(range.to) : "" });
-              if (range?.to) setOpen(false);
-            }}
+            {...(half ? {
+              mode: "single" as const, selected: from,
+              onSelect: (date: Date | undefined) => {
+                const key = date ? calendarKey(date) : "";
+                change({ startDate: key, endDate: key });
+                if (date) setOpen(false);
+              },
+            } : {
+              // Disabled endpoints do not validate the interior. The form checks the whole range.
+              mode: "range" as const, resetOnSelect: true, excludeDisabled: false,
+              selected: from ? { from, to } : undefined,
+              onSelect: (range: DateRange | undefined) => {
+                change({ startDate: range?.from ? calendarKey(range.from) : "", endDate: range?.to ? calendarKey(range.to) : "" });
+                if (range?.to) setOpen(false);
+              },
+            })}
             timeZone="Indian/Mauritius" weekStartsOn={1} today={calendarDate(today)}
             month={calendarDate(month + "-01")} onMonthChange={date => setMonth(calendarKey(date).slice(0, 7))}
             startMonth={calendarDate(allocationYears[0] + "-01-01")}
             endMonth={calendarDate(allocationYears[allocationYears.length - 1] + "-12-01")}
             showOutsideDays={false} captionLayout="dropdown" navLayout="after" autoFocus
-            disabled={date => calendarKey(date) < today}
+            disabled={date => {
+              const booked = booking(date);
+              return calendarKey(date) < today || (half
+                ? booked === "FullDay" || !!holiday(date) || isWeekend(new Date(calendarKey(date)))
+                : !!booked);
+            }}
             className="w-full p-0 [--cell-size:min(2.65rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
             classNames={{ disabled: "text-muted-foreground", today: "rounded-md ring-1 ring-teal-700" }}
             components={{ DayButton: MarkedDay }}
             modifiers={{
+              am: date => booking(date) === "Morning",
+              pm: date => booking(date) === "Afternoon",
+              booked: date => booking(date) === "FullDay",
               weekend: date => isWeekend(new Date(calendarKey(date))),
               holiday: date => !!holiday(date),
               provisional: date => !!holiday(date)?.provisional,
@@ -94,17 +126,19 @@ export function LeaveDatePicker({ dates, change, today, calendars, error }: Pick
             labels={{ labelDayButton: (date, flags, options, lib) => {
               const entry = holiday(date);
               return [labelDayButton(date, flags, options, lib), flags.weekend && "weekend", entry?.name,
-                entry?.provisional && "provisional date", !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
+                entry?.provisional && "provisional date", flags.am && "morning booked",
+                flags.pm && "afternoon booked", flags.booked && "fully booked", !requests && "bookings unknown", !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
             } }}
           />
           <div className="space-y-1 border-t pt-2 text-xs leading-5">
             <p><span className="font-medium text-amber-900">◆ Holiday</span> · * Provisional · <u className="decoration-dotted">Weekend</u></p>
+            <p>{requests ? "AM / PM = period booked · × = fully booked" : "Bookings unknown. The server will check."}</p>
             {calendar?.rows ? <ul aria-label="Holidays this month">
               {!holidays.length && <li>No public holidays this month.</li>}
               {holidays.map(([date, entry]) => <li key={date}>
                 <strong>{Number(date.slice(-2))}</strong> — {entry.name}{entry.provisional && " (provisional date, subject to confirmation)"}
               </li>)}
-            </ul> : calendar?.failed ? <Button type="button" variant="outline" onClick={calendar.retry}>Retry holidays</Button>
+            </ul> : calendar?.failed ? <p role="alert">Holidays unavailable. <Button type="button" variant="outline" onClick={calendar.retry}>Retry holidays</Button></p>
               : <p role="status">Loading holidays…</p>}
           </div>
           <p role="status" className="text-sm">{summary}</p>
