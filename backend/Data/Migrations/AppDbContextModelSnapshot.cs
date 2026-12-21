@@ -177,6 +177,26 @@ namespace Leave.Api.Data.Migrations
                     b.ToTable("leave_types", (string)null);
                 });
 
+            modelBuilder.Entity("Leave.Api.Data.PublicHoliday", b =>
+                {
+                    b.Property<DateOnly>("HolidayDate")
+                        .HasColumnType("date")
+                        .HasColumnName("holiday_date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.HasKey("HolidayDate");
+
+                    b.ToTable("public_holidays", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_public_holidays_name", "name ~ '[^[:space:]]'");
+                        });
+                });
+
             modelBuilder.Entity("Leave.Api.Data.User", b =>
                 {
                     b.Property<long>("Id")

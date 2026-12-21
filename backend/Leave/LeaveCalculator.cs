@@ -4,13 +4,13 @@
 public static class LeaveCalculator
 {
     /// <summary>
-    /// Counts weekdays from <paramref name="start"/> through <paramref name="end"/>, including
-    /// public holidays that fall on weekdays.
+    /// Counts working days between the inclusive bounds without changing calendar occupancy.
     /// </summary>
     /// <param name="start">The inclusive first calendar date.</param>
     /// <param name="end">The inclusive last calendar date.</param>
-    /// <returns>The number of weekdays, or zero for a reversed range or one without weekdays.</returns>
-    public static int CountWorkingDays(DateOnly start, DateOnly end)
+    /// <param name="holidays">Calendar dates to exclude. Duplicates and dates outside the range have no effect.</param>
+    /// <returns>The charge in whole days, or zero for reversed bounds or no working days.</returns>
+    public static int CountWorkingDays(DateOnly start, DateOnly end, IEnumerable<DateOnly> holidays)
     {
         if (end < start)
         {
@@ -30,7 +30,9 @@ public static class LeaveCalculator
             }
         }
 
-        return workingDays;
+        // Weekend dates have already been excluded, including festivals with a separate Monday holiday.
+        return workingDays - holidays.Distinct().Count(date => date >= start && date <= end &&
+            date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
     }
 
     // Keep this predicate translatable: EF uses it for the active-overlap check.

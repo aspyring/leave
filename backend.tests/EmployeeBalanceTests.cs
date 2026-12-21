@@ -31,7 +31,7 @@ public sealed class EmployeeBalanceTests : ApiFixture
         using var other = await SignInAsync(this, "employee2");
         using var manager = await SignInAsync(this, "manager");
         using var anonymous = Factory.CreateClient();
-        using var submitted = await SubmitAsync(owner, Submission("2027-02-01", "2027-02-02"));
+        using var submitted = await SubmitAsync(owner, Submission("2027-02-01", "2027-02-03"));
         Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
         using var response = await owner.GetAsync(Year);
         Assert.True(response.Headers.CacheControl?.NoStore);

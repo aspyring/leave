@@ -6,11 +6,42 @@ import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
-import { submitRequest } from "@/lib/employee";
+import { allocationYears } from "@/lib/balances";
+import { getHolidays, submitRequest } from "@/lib/employee";
 import { LeaveBalances } from "@/components/leave-balances";
 import { duration } from "@/components/request-details";
-import { assessDates } from "@/lib/working-days";
+import { assessDates, isWeekend, type HolidayCalendar } from "@/lib/working-days";
 import type { LeaveInput } from "@/lib/leave";
+
+/**
+ * Keeps a failed or pending calendar distinct from an empty set of exclusions. The request key
+ * hides stale results synchronously; aborting the old read prevents a late response taking over.
+ */
+function useHolidays(year: number) {
+  const { user, expireSession } = useAuth();
+  const [retry, setRetry] = useState(0);
+  const [snapshot, setSnapshot] = useState<{ key: string; rows: HolidayCalendar | null }>();
+  const key = `${user?.id}:${year}:${retry}`;
+  // Drop the previous snapshot even when the user switches years and immediately switches back.
+  if (snapshot && snapshot.key !== key) setSnapshot(undefined);
+  const supported = allocationYears.includes(year);
+  useEffect(() => {
+    if (!supported) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    getHolidays(year, signal).then(rows => {
+      if (!signal.aborted) setSnapshot({ key, rows });
+    }).catch(error => {
+      if (signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) return expireSession();
+      setSnapshot({ key, rows: null });
+    });
+    return () => controller.abort();
+  }, [year, key, supported, expireSession]);
+
+  const rows = snapshot?.key === key ? snapshot.rows : undefined;
+  return { supported, rows: rows ?? undefined, failed: rows === null, retry: () => setRetry(n => n + 1) };
+}
 
 /** Maps recognised submission fields to the guidance shown beside their controls. */
 type Errors = Partial<Record<keyof LeaveInput, string>>;
@@ -44,7 +75,20 @@ export function LeaveForm({ year, back, submitted }: {
   const { expireSession, notify, pending } = useAuth();
   const [errors, setErrors] = useState<Errors>({});
   const [dates, setDates] = useState({ startDate: "", endDate: "" });
-  const preview = assessDates(dates.startDate, dates.endDate);
+  const selectedYear = dates.startDate ? Number(dates.startDate.slice(0, 4)) : year;
+  const calendar = useHolidays(selectedYear);
+
+  /** Use the same validation order for the preview and the actual fields read on submission. */
+  function checkDates(start: string, end: string) {
+    const year = Number(start.slice(0, 4));
+    if (!allocationYears.includes(year)) return assessDates(start, end, "unsupported");
+    return assessDates(start, end, year === selectedYear ? calendar.rows : undefined);
+  }
+
+  const preview = checkDates(dates.startDate, dates.endDate);
+  const relevant = preview.days === null || !calendar.rows ? [] : [...calendar.rows].filter(
+    ([date]) => date >= dates.startDate && date <= dates.endDate,
+  );
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -69,7 +113,7 @@ export function LeaveForm({ year, back, submitted }: {
     const leaveTypeCode = fields.get("leaveTypeCode");
     const startDate = String(fields.get("startDate") ?? "");
     const endDate = String(fields.get("endDate") ?? "");
-    const invalid = assessDates(startDate, endDate).errors;
+    const invalid = checkDates(startDate, endDate).errors;
     setAttempt(count => count + 1);
     setFailure("");
     if (leaveTypeCode !== "Annual" && leaveTypeCode !== "Sick") {
@@ -111,7 +155,8 @@ export function LeaveForm({ year, back, submitted }: {
   return (
     <form method="post" ref={form} noValidate onSubmit={submit} className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        Choose dates in the same calendar year, starting today or later in Mauritius. Include at least one weekday.
+        Choose dates in the same calendar year, starting today or later in Mauritius. Include at least one working day.
+        Weekends and Mauritian public holidays are excluded.
       </p>
       <fieldset disabled={saving || uncertain || pending} className="grid min-w-0 gap-5 text-sm sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">
@@ -145,12 +190,31 @@ export function LeaveForm({ year, back, submitted }: {
         <output htmlFor="startDate endDate" className="font-medium sm:col-span-2">
           {errors.startDate || errors.endDate ? null
             : !dates.startDate || !dates.endDate ? "Select both dates to estimate working days."
-            : preview.days ? `Estimated duration: ${duration(preview.days)} (weekends excluded).`
+            : preview.days ? `Estimated duration: ${duration(preview.days)}.`
             : preview.errors.startDate ?? preview.errors.endDate}
         </output>
+        {relevant.length > 0 && (
+          <ul aria-label="Public holidays in this period" className="space-y-1 text-muted-foreground sm:col-span-2">
+            {relevant.map(([date, holiday]) => (
+              <li key={date}>
+                <time dateTime={date}>{date}</time> — {holiday.name}
+                {holiday.provisional && " (provisional date, subject to confirmation)"}
+                {isWeekend(new Date(date)) && " (already excluded as a weekend)"}
+              </li>
+            ))}
+          </ul>
+        )}
+        {calendar.supported && !calendar.rows && (
+          <div className="space-y-2 sm:col-span-2">
+            <p role={calendar.failed ? "alert" : "status"}>
+              {calendar.failed ? "Could not load public holidays." : "Loading public holidays…"} Estimates are unavailable.
+              You can still submit. The server will calculate the duration and check availability.
+            </p>
+            {calendar.failed && <Button variant="outline" type="button" onClick={calendar.retry}>Retry holidays</Button>}
+          </div>
+        )}
       </fieldset>
-      <LeaveBalances key={revision} type={type} days={preview.days}
-        year={dates.startDate ? Number(dates.startDate.slice(0, 4)) : year} />
+      <LeaveBalances key={revision} type={type} days={preview.days || null} year={selectedYear} />
       {failure && <p role="alert" tabIndex={-1} className="text-sm text-destructive">{failure}</p>}
       <div className="flex flex-wrap justify-between gap-3">
         <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={back}>

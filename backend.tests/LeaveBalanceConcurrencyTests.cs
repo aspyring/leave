@@ -78,6 +78,24 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
     }
 
     /// <summary>
+    /// Both ranges cost one working day and intersect only on a holiday. The second writer must
+    /// still see the calendar conflict after waiting for the first employee transaction to commit.
+    /// </summary>
+    [Fact]
+    public async Task SharedHolidaySerialisesOverlappingRequests()
+    {
+        Clock.Now = Now;
+        using var first = await SignInAsync(this, "employee1");
+        using var second = await SignInAsync(this, "employee1");
+        await RaceAsync(() => SubmitAsync(first, Submission("2027-03-11", "2027-03-12")),
+            () => SubmitAsync(second, Submission("2027-03-12", "2027-03-15", "Sick")),
+            HttpStatusCode.Created, HttpStatusCode.Conflict);
+        var saved = Assert.Single(await ReadDatabaseAsync(this));
+        Assert.Equal("Annual", saved.LeaveTypeCode);
+        Assert.Equal(1, saved.DaysTaken);
+    }
+
+    /// <summary>
     /// Spends twenty days first. Only one of two disjoint two-day requests can then succeed, even when the
     /// balance must be rebuilt.
     /// </summary>
@@ -90,7 +108,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Clock.Now = Now;
         using var a = await SignInAsync(this, "employee1");
         using var b = await SignInAsync(this, "employee1");
-        using var initial = await SubmitAsync(a, Submission("2027-04-05", "2027-04-30"));
+        using var initial = await SubmitAsync(a, Submission("2027-04-02", "2027-04-30"));
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
         if (missing)
         {
@@ -121,7 +139,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         Clock.Now = Now;
         using var owner = await SignInAsync(this, "employee1");
         using var reviewer = await SignInAsync(this, action == "reject" ? "manager" : "employee1");
-        using var initial = await SubmitAsync(owner, Submission("2027-02-01", "2027-03-02"));
+        using var initial = await SubmitAsync(owner, Submission("2027-02-01", "2027-03-03"));
         var saved = (await initial.Content.ReadFromJsonAsync<LeaveRequestResponse>())!;
         Assert.Equal(22, saved.DaysTaken);
         // Start neither call until the race helper has acquired its independent blocker.
@@ -154,7 +172,7 @@ public sealed class LeaveBalanceConcurrencyTests : ApiFixture
         var id = operation == "submit" ? 0 : await SeedAsync(this, day, day);
         Task<HttpResponseMessage> Act() => operation switch
         {
-            "submit" => SubmitAsync(owner, Submission("2027-03-01", "2027-03-01")),
+            "submit" => SubmitAsync(owner, Submission("2027-03-11", "2027-03-15")),
             "cancel" => CancelAsync(owner, id, 1),
             _ => DecideAsync(manager, id, "reject", new { reviewedVersion = 1, reason = "Private rejection marker" })
         };

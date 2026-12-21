@@ -80,6 +80,11 @@ using (var scope = app.Services.CreateScope())
             services.GetRequiredService<LeaveAllocations>(), app.Lifetime.ApplicationStopping);
         app.Logger.LogInformation("Database migrations and seed completed");
     }
+    catch (HolidayConflict conflict)
+    {
+        app.Logger.LogError("Startup aborted. {Conflict} Review the official calendar before correcting it.", conflict.Message);
+        throw;
+    }
     catch (BalanceConflict conflict)
     {
         app.Logger.LogError("Startup aborted. {Conflict} Review the reconciliation procedure before retrying.", conflict.Message);

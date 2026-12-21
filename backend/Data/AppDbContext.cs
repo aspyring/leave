@@ -13,6 +13,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<User> Users => Set<User>();
     /// <summary>The reference data shared by requests and allocations.</summary>
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
+    /// <summary>The shared calendar used for new requests, never to reconstruct historical charges.</summary>
+    public DbSet<PublicHoliday> PublicHolidays => Set<PublicHoliday>();
     /// <summary>The history from which active consumption is derived.</summary>
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     /// <summary>The stored entitlements checked against request history.</summary>
@@ -25,6 +27,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     /// <param name="modelBuilder">The model used for database access and migration comparisons.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var holidays = modelBuilder.Entity<PublicHoliday>();
+        holidays.ToTable("public_holidays", table =>
+            table.HasCheckConstraint("ck_public_holidays_name", "name ~ '[^[:space:]]'"));
+        holidays.HasKey(row => row.HolidayDate);
+        holidays.Property(row => row.HolidayDate).HasColumnName("holiday_date").ValueGeneratedNever();
+        holidays.Property(row => row.Name).HasColumnName("name").HasMaxLength(200);
+
         var users = modelBuilder.Entity<User>();
         users.ToTable("users", table =>
         {
