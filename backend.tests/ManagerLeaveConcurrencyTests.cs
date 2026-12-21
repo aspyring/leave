@@ -4,7 +4,6 @@ using System.Text.Json;
 using Leave.Api.Auth;
 using Leave.Api.Data;
 using Leave.Api.Leave;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Leave.Api.Tests.EmployeeLeaveTestData;
@@ -34,24 +33,6 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<NotificationFix
     /// <summary>Restores the shared clock so later cases do not inherit a simulated time.</summary>
     public void Dispose() => fixture.Clock.Now = null;
 
-    /// <summary>Creates a unique reviewer so the saved decision can be attributed to the actual winner.</summary>
-    /// <returns>An independent signed-in client for the caller to dispose.</returns>
-    private async Task<HttpClient> SignInSecondManagerAsync()
-    {
-        using var scope = fixture.Factory.Services.CreateScope();
-        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var account = $"reviewer-{Guid.NewGuid():N}";
-        var user = new User
-        {
-            Email = $"{account}@example.test", DisplayName = "Second reviewer", Role = UserRole.Manager, PasswordHash = ""
-        };
-        user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>()
-            .HashPassword(user, ApiFixture.DemoPassword);
-        database.Users.Add(user);
-        await database.SaveChangesAsync();
-        return await SignInAsync(fixture, account);
-    }
-
     /// <summary>
     /// Starts both reviews from the same version. Either may win, but the saved identity, reason, timestamp and
     /// revision must agree with that one response.
@@ -65,7 +46,7 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<NotificationFix
     public async Task CompetingReviewersPersistOnlyTheWinner(string firstAction, string secondAction)
     {
         using var first = await SignInAsync(fixture, "manager");
-        using var second = await SignInSecondManagerAsync();
+        using var second = await SignInSecondManagerAsync(fixture);
         var firstId = (await first.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me"))!.Id;
         var secondId = (await second.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me"))!.Id;
         Assert.NotEqual(firstId, secondId);
@@ -97,6 +78,12 @@ public sealed class ManagerLeaveConcurrencyTests : IClassFixture<NotificationFix
         var saved = await ReadRequestAsync(fixture, id);
         Assert.Equal(approved ? LeaveStatus.Approved : LeaveStatus.Rejected, saved.Status);
         Assert.Equal(firstWon ? firstId : secondId, saved.DecidedById);
+        // The losing reviewer must see the winner's decision, never a second outcome.
+        var observer = firstWon ? second : first;
+        var history = await observer.GetFromJsonAsync<ManagerDecisionResponse[]>($"{Requests}/history");
+        var entry = Assert.Single(history!, row => row.Request.Id == id);
+        Assert.Equal(saved.DecidedById, entry.Request.DecidedById);
+        Assert.Equal(saved.RejectionReason, entry.Request.RejectionReason);
         Assert.Equal(approved ? null : firstWon ? "First reason" : "Second reason", saved.RejectionReason);
         Assert.Equal(Now.AddMinutes(10).UtcDateTime, saved.DecidedAt);
         Assert.Equal(saved.DecidedAt, saved.UpdatedAt);

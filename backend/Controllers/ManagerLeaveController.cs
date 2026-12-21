@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Leave.Api.Controllers;
 
 /// <summary>
-/// Provides shared review and versioned decisions to managers, not a history of completed requests.
+/// Provides shared review, versioned decisions and read-only decision history to managers.
 /// </summary>
 /// <param name="requests">The shared service that enforces request rules.</param>
 /// <param name="notifications">Attempts a local email only for a confirmed manager decision.</param>
@@ -30,6 +30,20 @@ public sealed class ManagerLeaveController(LeaveRequestService requests, LeaveDe
         }
 
         return Ok(await requests.ListPendingAsync(cancellationToken));
+    }
+
+    /// <summary>Checks the current manager role before disclosing decisions across employees.</summary>
+    /// <param name="cancellationToken">Signals cancellation of the read.</param>
+    /// <returns>Shared decisions, newest first, or an authentication challenge.</returns>
+    [HttpGet("history")]
+    public async Task<ActionResult<IReadOnlyList<ManagerDecisionResponse>>> ListHistory(CancellationToken cancellationToken)
+    {
+        if (!await CanReviewAsync(cancellationToken))
+        {
+            return Challenge();
+        }
+
+        return Ok(await requests.ListHistoryAsync(cancellationToken));
     }
 
     /// <summary>Loads a single actionable request for review.</summary>

@@ -1,5 +1,5 @@
 import { periodLabels, type LeaveDetails, type LeaveRequest } from "@/lib/leave";
-import type { PendingRequest } from "@/lib/manager";
+import type { HistoricalRequest, PendingRequest } from "@/lib/manager";
 
 /** Pairs each state with a colour while retaining a visible text label. */
 const statusStyles = {
@@ -46,7 +46,7 @@ export function duration(days: number) {
  * Renders only the fields available in the supplied projection: employee identity for review,
  * decision details for saved outcomes. The duration comes from the server.
  */
-export function RequestDetails({ request }: { request: LeaveRequest | PendingRequest }) {
+export function RequestDetails({ request }: { request: LeaveRequest | PendingRequest | HistoricalRequest }) {
   return (
     <article className="space-y-5 rounded-xl border p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -62,7 +62,9 @@ export function RequestDetails({ request }: { request: LeaveRequest | PendingReq
         <dt>Submitted</dt><dd>{timestamp.format(new Date(request.createdAt))}</dd>
         {"decidedAt" in request && request.decidedAt && <>
           <dt>Decision time</dt><dd>{timestamp.format(new Date(request.decidedAt))}</dd>
-          <dt>Manager ID</dt><dd>{request.decidedById}</dd>
+          {"managerDisplayName" in request ? <>
+            <dt>Decided by</dt><dd>{request.managerDisplayName} (ID {request.decidedById})</dd>
+          </> : <><dt>Manager ID</dt><dd>{request.decidedById}</dd></>}
         </>}
         {"rejectionReason" in request && request.rejectionReason && <>
           <dt>Rejection reason</dt>

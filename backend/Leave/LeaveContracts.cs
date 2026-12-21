@@ -4,6 +4,14 @@ using Leave.Api.Data;
 
 namespace Leave.Api.Leave;
 
+/// <summary>Associates a saved outcome with the people shown in the shared manager history.</summary>
+/// <param name="EmployeeId">The request owner's stable identifier.</param>
+/// <param name="EmployeeDisplayName">The employee's current display name.</param>
+/// <param name="ManagerDisplayName">The current display name for the saved deciding manager ID.</param>
+/// <param name="Request">The original charge, period and decision metadata, not a new calculation.</param>
+public sealed record ManagerDecisionResponse(long EmployeeId, string EmployeeDisplayName,
+    string ManagerDisplayName, LeaveRequestResponse Request);
+
 /// <summary>Describes one calendar date without mixing a provisional annotation into its name.</summary>
 /// <param name="Date">The date in Mauritius, without a time or offset.</param>
 /// <param name="Name">The stored names or explanatory label for an additional holiday.</param>

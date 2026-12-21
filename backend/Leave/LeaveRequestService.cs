@@ -181,6 +181,18 @@ public sealed class LeaveRequestService(AppDbContext database, TimeProvider cloc
     internal Task<bool> IsCurrentManagerAsync(long managerId, CancellationToken cancellationToken) =>
         database.Users.AnyAsync(user => user.Id == managerId && user.Role == UserRole.Manager, cancellationToken);
 
+    /// <summary>Reads all managers' decisions without treating cancellation as a decision.</summary>
+    /// <param name="token">Signals cancellation of the database query.</param>
+    /// <returns>Saved outcomes in descending decision order, with higher IDs first for ties.</returns>
+    internal Task<List<ManagerDecisionResponse>> ListHistoryAsync(CancellationToken token) =>
+        (from request in database.LeaveRequests.AsNoTracking()
+         join employee in database.Users on request.EmployeeId equals employee.Id
+         join manager in database.Users on request.DecidedById equals manager.Id
+         where request.Status == LeaveStatus.Approved || request.Status == LeaveStatus.Rejected
+         orderby request.DecidedAt descending, request.Id descending
+         select new ManagerDecisionResponse(employee.Id, employee.DisplayName, manager.DisplayName,
+             LeaveRequestResponse.From(request))).ToListAsync(token);
+
     /// <summary>Builds the shared Pending request queue without tracking entities for later decisions.</summary>
     /// <param name="id">The request key, or null for the whole queue where supported.</param>
     /// <returns>An oldest-first query with the key breaking timestamp ties.</returns>
