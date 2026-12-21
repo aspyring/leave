@@ -31,6 +31,8 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton(new LeaveAllocations(2026, 2027));
 builder.Services.AddScoped<LeaveBalanceService>();
 builder.Services.AddScoped<LeaveRequestService>();
+builder.Services.AddScoped<LeaveDecisionNotificationService>();
+builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
 builder.Services.AddOptions<DecisionEmailOptions>()
     .BindConfiguration("DecisionEmail")
     .Validate<IWebHostEnvironment, BrowserSecurity>((options, environment, browser) =>

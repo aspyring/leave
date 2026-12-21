@@ -16,7 +16,7 @@ public sealed class FiniteDateFixture : ApiFixture
 {
     /// <summary>Registers a wider test policy without changing the ordinary host.</summary>
     /// <param name="services">The test host registrations.</param>
-    protected override void ConfigureAllocations(IServiceCollection services) =>
+    protected override void ConfigureTestServices(IServiceCollection services) =>
         services.AddSingleton(new LeaveAllocations(2026, 2027, 9999));
 }
 

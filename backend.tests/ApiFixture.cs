@@ -15,9 +15,9 @@ namespace Leave.Api.Tests;
 /// </summary>
 public class ApiFixture : IAsyncLifetime
 {
-    /// <summary>Allows a boundary fixture to substitute years without changing application configuration.</summary>
+    /// <summary>Allows specialised fixtures to substitute allocations or a controlled notification transport.</summary>
     /// <param name="services">The test host registrations.</param>
-    protected virtual void ConfigureAllocations(IServiceCollection services) { }
+    protected virtual void ConfigureTestServices(IServiceCollection services) { }
 
     /// <summary>The synthetic credential shared by the seed and test clients only.</summary>
     public const string DemoPassword = "Synthetic-Integration-Test-Password!";
@@ -58,13 +58,15 @@ public class ApiFixture : IAsyncLifetime
                     ["Database:Username"] = settings.Username,
                     ["Database:Password"] = settings.Password,
                     ["Database:DemoPassword"] = DemoPassword,
+                    // Never inherit SMTP delivery from the developer's environment.
+                    ["DecisionEmail:Enabled"] = "false",
                     ["Authentication:SigningKey"] = signingKey,
                     ["Authentication:AllowLocalHttp"] = "true"
                 }))
                 .ConfigureLogging(logging => logging.AddProvider(Logs))
                 .ConfigureServices(services =>
                 {
-                    ConfigureAllocations(services);
+                    ConfigureTestServices(services);
                     services.AddSingleton<TimeProvider>(Clock);
                     services.AddSingleton<ProbeState>();
                     services.AddControllers().AddApplicationPart(typeof(RoleProbeController).Assembly);
