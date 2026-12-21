@@ -172,7 +172,7 @@ export function LeaveForm({ year, back, submitted }: {
     const invalid: Errors = { ...checkDates(startDate, endDate).errors };
     if (dateError) invalid.startDate = dateError;
     const dayPart = half ? period : "FullDay";
-    if (!dayPart) invalid.dayPart = "Select Morning or Afternoon.";
+    if (!dayPart && !invalid.startDate && !invalid.endDate) invalid.dayPart = "Select Morning or Afternoon.";
     setAttempt(count => count + 1);
     setFailure("");
     if (leaveTypeCode !== "Annual" && leaveTypeCode !== "Sick") {
@@ -247,7 +247,7 @@ export function LeaveForm({ year, back, submitted }: {
         </fieldset>
         <LeaveDatePicker dates={dates} today={today} calendars={calendars} half={half} requests={requests ?? undefined}
           change={next => { setDates(next); setPeriod(""); setErrors({}); setFailure(""); }}
-          error={errors.startDate ?? errors.endDate ?? dateError} />
+          error={dateError ?? errors.startDate ?? errors.endDate} />
         {half && (
           <fieldset className="space-y-2 sm:col-span-2">
             <legend className="font-medium">Period</legend>

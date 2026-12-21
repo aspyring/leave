@@ -7,11 +7,18 @@ import {
   getDefaultClassNames,
   type DayButton,
   type Locale,
+  type RootProps,
 } from "react-day-picker"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react"
 
+/** Keep one component identity so choosing a range start does not remount the focused grid. */
+function CalendarRoot({ rootRef, ...props }: RootProps) {
+  return <div data-slot="calendar" ref={rootRef} {...props} />
+}
+
+/** Base Nova calendar with a stable root for controlled date selection. */
 function Calendar({
   className,
   classNames,
@@ -134,16 +141,7 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        Root: ({ className, rootRef, ...props }) => {
-          return (
-            <div
-              data-slot="calendar"
-              ref={rootRef}
-              className={cn(className)}
-              {...props}
-            />
-          )
-        },
+        Root: CalendarRoot,
         Chevron: ({ className, orientation, ...props }) => {
           if (orientation === "left") {
             return (
@@ -180,6 +178,7 @@ function Calendar({
   )
 }
 
+/** Attach the focus target to the actual button so DayPicker can move it with the arrow keys. */
 function CalendarDayButton({
   className,
   day,
@@ -196,6 +195,7 @@ function CalendarDayButton({
 
   return (
     <Button
+      ref={ref}
       variant="ghost"
       size="icon"
       data-day={day.date.toLocaleDateString(locale?.code)}

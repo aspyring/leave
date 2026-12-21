@@ -38,7 +38,7 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
           {modifiers.booked ? "×" : modifiers.am ? "AM" : "PM"}
         </small>
       )}
-      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold text-amber-800">
+      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold rounded-sm bg-amber-50 text-amber-900">
         ◆{modifiers.provisional && "*"}
       </small>}
     </CalendarDayButton>
@@ -48,7 +48,10 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
 /** Select inclusive dates in Mauritius. Non-working endpoints remain valid for full-day ranges. */
 export function LeaveDatePicker({ dates, change, today, calendars, error, half, requests }: PickerProps) {
   const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(today.slice(0, 7));
+  // Keep navigation inside the allocation window even after the final supported year.
+  const lastMonth = allocationYears[allocationYears.length - 1] + "-12";
+  const initialMonth = today.slice(0, 7) > lastMonth ? lastMonth : today.slice(0, 7);
+  const [month, setMonth] = useState(initialMonth);
   const calendar = calendars[Number(month.slice(0, 4))];
   const { startDate, endDate } = dates;
   const from = startDate ? calendarDate(startDate) : undefined;
@@ -73,7 +76,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
     <div className="min-w-0 space-y-2 sm:col-span-2">
       <span id="dates-label" className="font-medium">{half ? "Leave date" : "Leave dates"}</span>
       <Popover open={open} onOpenChange={next => {
-        if (next) setMonth((startDate || today).slice(0, 7));
+        if (next) setMonth(startDate ? startDate.slice(0, 7) : initialMonth);
         setOpen(next);
       }}>
         <PopoverTrigger render={<Button id="dates" type="button" variant="outline"
@@ -81,8 +84,8 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
           className="h-auto min-h-11 w-full justify-start border-neutral-500 px-3 text-left font-normal whitespace-normal" />}>
           <CalendarDays aria-hidden /><span id="dates-value">{summary}</span>
         </PopoverTrigger>
-        <PopoverContent align="start" aria-label="Choose leave dates"
-          className="max-h-[min(90dvh,var(--available-height))] w-[min(22rem,92vw)] gap-2 overflow-y-auto p-3">
+        <PopoverContent align="start" aria-label="Choose leave dates" initialFocus={false}
+          className="max-h-[min(90dvh,var(--available-height))] w-[min(20rem,92vw)] gap-2 overflow-y-auto p-3">
           <Calendar
             {...(half ? {
               mode: "single" as const, selected: from,
@@ -103,7 +106,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
             timeZone="Indian/Mauritius" weekStartsOn={1} today={calendarDate(today)}
             month={calendarDate(month + "-01")} onMonthChange={date => setMonth(calendarKey(date).slice(0, 7))}
             startMonth={calendarDate(allocationYears[0] + "-01-01")}
-            endMonth={calendarDate(allocationYears[allocationYears.length - 1] + "-12-01")}
+            endMonth={calendarDate(lastMonth + "-01")}
             showOutsideDays={false} captionLayout="dropdown" navLayout="after" autoFocus
             disabled={date => {
               const booked = booking(date);
@@ -111,14 +114,19 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
                 ? booked === "FullDay" || !!holiday(date) || isWeekend(new Date(calendarKey(date)))
                 : !!booked);
             }}
-            className="w-full p-0 [--cell-size:min(2.65rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
-            classNames={{ disabled: "text-muted-foreground", today: "rounded-md ring-1 ring-teal-700" }}
+            className="w-full p-0 [--cell-size:min(2.35rem,11vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
+            classNames={{
+              week: "mt-1 flex w-full",
+              disabled: "text-slate-600 [&_button:disabled]:opacity-100 [&_button]:line-through",
+              today: "rounded-md ring-1 ring-teal-700",
+              range_middle: "rounded-none [&_button]:bg-teal-100 [&_button]:text-teal-950",
+            }}
             components={{ DayButton: MarkedDay }}
             modifiers={{
               am: date => booking(date) === "Morning",
               pm: date => booking(date) === "Afternoon",
               booked: date => booking(date) === "FullDay",
-              weekend: date => isWeekend(new Date(calendarKey(date))),
+              weekend: { dayOfWeek: [0, 6] },
               holiday: date => !!holiday(date),
               provisional: date => !!holiday(date)?.provisional,
             }}
