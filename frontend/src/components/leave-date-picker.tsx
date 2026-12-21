@@ -45,7 +45,10 @@ function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof Cale
   );
 }
 
-/** Select inclusive dates in Mauritius. Non-working endpoints remain valid for full-day ranges. */
+/**
+ * Select inclusive dates in Mauritius. Non-working endpoints remain valid for full-day ranges.
+ * Selection updates the preview immediately; only Done or explicit dismissal closes the popover.
+ */
 export function LeaveDatePicker({ dates, change, today, calendars, error, half, requests }: PickerProps) {
   const [open, setOpen] = useState(false);
   // Keep navigation inside the allocation window even after the final supported year.
@@ -92,7 +95,6 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
               onSelect: (date: Date | undefined) => {
                 const key = date ? calendarKey(date) : "";
                 change({ startDate: key, endDate: key });
-                if (date) setOpen(false);
               },
             } : {
               // Disabled endpoints do not validate the interior. The form checks the whole range.
@@ -100,7 +102,6 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
               selected: from ? { from, to } : undefined,
               onSelect: (range: DateRange | undefined) => {
                 change({ startDate: range?.from ? calendarKey(range.from) : "", endDate: range?.to ? calendarKey(range.to) : "" });
-                if (range?.to) setOpen(false);
               },
             })}
             timeZone="Indian/Mauritius" weekStartsOn={1} today={calendarDate(today)}
@@ -152,10 +153,11 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
           <p role="status" className="text-sm">{summary}</p>
           <div className="flex justify-between">
             <Button type="button" variant="ghost" onClick={() => change({ startDate: "", endDate: "" })}>Clear dates</Button>
-            {startDate && !endDate ? <Button type="button" onClick={() => {
-              change({ startDate, endDate: startDate });
-              setOpen(false);
-            }}>Use this day</Button> : <Button type="button" variant="outline" onClick={() => setOpen(false)}>Done</Button>}
+            {startDate && !endDate ? (
+              <Button type="button" onClick={() => change({ startDate, endDate: startDate })}>Use this day</Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Done</Button>
+            )}
           </div>
         </PopoverContent>
       </Popover>
