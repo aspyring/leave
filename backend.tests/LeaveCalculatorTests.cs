@@ -76,4 +76,38 @@ public sealed class LeaveCalculatorTests
             EndDate = new(2027, 2, end)
         }));
     }
+
+    /// <summary>Both halves require one working date, not merely one chargeable day in a longer range.</summary>
+    /// <param name="part">The requested half.</param>
+    [Theory]
+    [InlineData(LeaveDayPart.Morning)]
+    [InlineData(LeaveDayPart.Afternoon)]
+    public void HalfDaysRespectCalendarBounds(LeaveDayPart part)
+    {
+        var friday = new DateOnly(2027, 3, 12);
+        var sunday = friday.AddDays(2);
+        var monday = sunday.AddDays(1);
+        Assert.Equal(0.5m, LeaveCalculator.Duration(monday, monday, part, [friday]));
+        Assert.Equal(0m, LeaveCalculator.Duration(friday, friday, part, [friday]));
+        Assert.Equal(0m, LeaveCalculator.Duration(sunday, sunday, part, []));
+        Assert.Equal(0m, LeaveCalculator.Duration(sunday, monday, part, []));
+        Assert.Equal(1m, LeaveCalculator.Duration(friday, monday, LeaveDayPart.FullDay, [friday]));
+    }
+
+    /// <summary>Checks all nine combinations against the two explicit exceptions to calendar overlap.</summary>
+    [Fact]
+    public void OnlyOppositeHalvesCanShareADate()
+    {
+        var date = new DateOnly(2027, 3, 11);
+        foreach (var proposed in Enum.GetValues<LeaveDayPart>())
+        foreach (var existing in Enum.GetValues<LeaveDayPart>())
+        {
+            var opposite = (proposed, existing) is (LeaveDayPart.Morning, LeaveDayPart.Afternoon)
+                or (LeaveDayPart.Afternoon, LeaveDayPart.Morning);
+            var intersects = LeaveCalculator.Intersects(date, date, proposed).Compile();
+            var row = new LeaveRequest { LeaveTypeCode = "Annual", StartDate = date, EndDate = date, DayPart = existing };
+            Assert.Equal(!opposite, intersects(row));
+            Assert.False(LeaveCalculator.Intersects(date.AddDays(1), date.AddDays(1), proposed).Compile()(row));
+        }
+    }
 }

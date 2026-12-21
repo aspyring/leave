@@ -35,6 +35,24 @@ public static class LeaveCalculator
             date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
     }
 
+    /// <summary>Charges a half only when its single date is a verified working day.</summary>
+    /// <param name="start">The first requested date.</param>
+    /// <param name="end">The last requested date, inclusive.</param>
+    /// <param name="part">The logical period, without working-hour assumptions.</param>
+    /// <param name="holidays">Verified exclusions for the requested year.</param>
+    /// <returns>The decimal charge, or zero for an ineligible period.</returns>
+    public static decimal Duration(DateOnly start, DateOnly end, Data.LeaveDayPart part,
+        IEnumerable<DateOnly> holidays)
+    {
+        var days = CountWorkingDays(start, end, holidays);
+        return part switch
+        {
+            Data.LeaveDayPart.FullDay => days,
+            Data.LeaveDayPart.Morning or Data.LeaveDayPart.Afternoon when start == end && days == 1 => 0.5m,
+            _ => 0m
+        };
+    }
+
     // Keep this predicate translatable: EF uses it for the active-overlap check.
     /// <summary>
     /// Builds the inclusive calendar overlap test (README D41). The caller restricts ownership and active
@@ -42,8 +60,10 @@ public static class LeaveCalculator
     /// </summary>
     /// <param name="start">The inclusive first calendar date.</param>
     /// <param name="end">The inclusive last calendar date.</param>
+    /// <param name="part">Only opposite single-date halves may share an occupied date.</param>
     /// <returns>A query expression that also detects a shared weekend date, even though weekends cost no days.</returns>
     public static System.Linq.Expressions.Expression<Func<Data.LeaveRequest, bool>> Intersects(
-        DateOnly start, DateOnly end) =>
-        request => request.StartDate <= end && request.EndDate >= start;
+        DateOnly start, DateOnly end, Data.LeaveDayPart part = Data.LeaveDayPart.FullDay) =>
+        request => request.StartDate <= end && request.EndDate >= start &&
+            (part == Data.LeaveDayPart.FullDay || request.DayPart == Data.LeaveDayPart.FullDay || request.DayPart == part);
 }
