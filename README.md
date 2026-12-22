@@ -55,9 +55,9 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 
 ## 1. Product summary
 
-I wanted an employee to be able to answer two questions without having to ask a manager: “Has my request been decided?” and, if it was rejected, “Why?” That meant saving the decision with the request so the answer would still be there after the employee signed out.
+This is a leave management application where employees in a certain company can apply for leaves (annual,sick). Their managers can then approve or reject (with reason) these leave requests
 
-I kept the approval process simple. Managers share one queue, so there is no need to maintain reporting lines. Payroll integration, statutory eligibility and leave accrual are outside the scope of this exercise. The [original plan](#3-plan) also covers optional features. The [delivered rules](#7-rules-and-assumptions) and [limitations](#known-limitations) describe what works today.
+I kept the approval process simple. Managers share one queue, so there is no need to maintain reporting lines. The [original plan](#3-plan) also covers optional features. The [delivered rules](#7-rules-and-assumptions) and [limitations](#known-limitations) describe what works today.
 
 ### How the application works
 
@@ -95,7 +95,7 @@ I kept the approval process simple. Managers share one queue, so there is no nee
 
 ## 2. Setup guide
 
-This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)) plus [local email capture](#decision-emails-in-mailpit), initialises the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
+This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)) plus [local email tester](#decision-emails-in-mailpit), initialises the database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
 
 ### Prerequisites
 
@@ -103,14 +103,17 @@ Use Docker with Linux containers and Docker Compose v2 or v5. Verified on Window
 
 ### Clone and configure
 
+#### Step 1
+
 ```powershell
 git clone https://github.com/aspyring/leave.git
 cd leave
 Copy-Item .env.example .env
 ```
-
+#### Step 2
 Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup. On macOS or Linux, use `cp .env.example .env` to copy it.
 
+#### Step 3
 Generate `JWT_SIGNING_KEY` in that same ignored file. In PowerShell:
 
 ```powershell
@@ -120,6 +123,7 @@ try { $keyGenerator.GetBytes($keyBytes) } finally { $keyGenerator.Dispose() }
 [Convert]::ToBase64String($keyBytes)
 ```
 
+#### Step 3?
 On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored file; do not share it. For a host-run API set `Authentication__SigningKey` instead.
 
 | Variable | Purpose |
@@ -136,7 +140,7 @@ On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored f
 Use `localhost` and the same scheme for the frontend and API URLs; do not mix `localhost` and `127.0.0.1`. These HTTP defaults are for local use only. PostgreSQL initialises its database/user/password on an empty volume; editing those variables later does not update an existing database.
 
 ### Build and start
-
+#### Step 5
 For an existing installation, read the [upgrade procedure](#upgrading-an-existing-database) **before** starting the new version.
 
 ```powershell
@@ -150,29 +154,25 @@ docker compose ps
 | Frontend | [http://localhost:3000](http://localhost:3000) opens sign-in or restores your session. Use a [seeded account](#seeded-test-users); expect Employee home or Manager home. |
 | ASP.NET Core API | [http://localhost:8080/api/health](http://localhost:8080/api/health) for API liveness, or [http://localhost:8080/api/health/database](http://localhost:8080/api/health/database) for the database round trip. Both return `{"status":"ok"}` when available; the database endpoint returns HTTP 503 when it cannot connect. |
 | PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
-| Mailpit | [Open the local inbox](http://127.0.0.1:8025) using `127.0.0.1`, not the application hostname. SMTP is not published to the host. |
+| Mailpit | [Open the local inbox](http://127.0.0.1:8025) using `127.0.0.1:8025`, not the application hostname. |
 
-The frontend and API bind to host loopback only. Next.js serves the page; the browser calls ASP.NET Core directly, which runs a read-only `SELECT 1` for the database health endpoint. There is no Next.js proxy.
 
-To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. If an endpoint is briefly unavailable just after Compose reports the containers running, check `docker compose logs backend` for **Database migrations and seed completed**. A migration or seed failure stops API startup.
 
-### Decision emails in Mailpit
+To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. 
 
-[Mailpit](https://mailpit.axllent.org/docs/) is a shared, local email viewer for synthetic data. **It does not deliver to real employee inboxes.** Anyone who can open it can read both employees’ messages, including rejection reasons. Keep the application on `localhost` and the inbox on `127.0.0.1`: the host-only authentication cookie covers `/api`, which Mailpit also uses, and ports do not isolate cookies ([K3.8](#k3-8)). Do not enable relaying or forwarding.
+### Leave request outcome (decision) emails in Mailpit
+
+[Mailpit](https://mailpit.axllent.org/docs/) is a shared, local email viewer for dummy data. **It does not deliver to real employee inboxes.** Anyone who can open it can read both employees’ messages, including rejection reasons. Keep the application on `localhost` and the inbox on `127.0.0.1:8025`: the host-only authentication cookie covers `/api`, which Mailpit also uses, and ports do not isolate cookies ([K3.8](#k3-8)).
 
 1. Follow [both browser workflows](#try-both-browser-workflows) with separate employee and manager profiles. Submit two requests on available dates. Approve one and reject the other with a synthetic explanation.
 2. Open [Mailpit](http://127.0.0.1:8025) and match the request numbers and recipients. Compare **HTML**, **Text** and **Raw**. Only the rejection should have an explanation. No message is sent on submission or cancellation.
 3. Open **View my leave requests** in the employee profile. Sign in if prompted and compare **My requests** and the relevant year's balance with the email. The link carries no credentials and grants no access of its own.
 
-The [Compose settings](./compose.yaml) explicitly enable capture in `LocalAssessment`. Outside Compose, notifications default to off. Set `DECISION_EMAIL_ENABLED=false` and recreate the backend to turn off attempts. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME` set the synthetic sender. The [validated settings](./backend/Notifications/DecisionEmailOptions.cs) require the `LocalMailpit` policy, the internal Simple Mail Transfer Protocol (SMTP) endpoint `mailpit:1025` and the same trusted `localhost` origin as `FRONTEND_ORIGIN`. Only this assessment transport permits plaintext without authentication. No external transport is implemented.
-
-[Mailpit v1.35.1](https://github.com/axllent/mailpit/releases/tag/v1.35.1) stores captures in `mailpit-data` at `/data/mailpit.db`, separate from PostgreSQL. The [retention settings](https://mailpit.axllent.org/docs/configuration/runtime-options/) periodically remove messages beyond 500 or older than seven days. Normal restarts and recreation preserve retained mail. Removing the volume deletes it. The container uses `Indian/Mauritius`.
-
 If the inbox cannot start, `docker compose up -d --build db backend frontend` still starts the core services. Restore capture with `docker compose up -d mailpit`. An absent email is **not** a reason to repeat a decision: check the saved outcome first. The API logs acceptance or a warning with the request reference and trace ID, not message data. See [failure behaviour](#decision-email-verification).
 
 ### Upgrading an existing database
 
-**Do not start the new backend against the candidate's existing database without separate approval.** Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume. Never remove `leave_postgres-data`.
+Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume.
 
 1. Confirm the intended Compose project and database service with `docker compose ps`. Stop the old frontend, backend and any other writers. Leave only PostgreSQL running. Older writers can reserve the wrong duration.
 2. Make a private backup outside the repository. Use the actual configured database and role; the commands below use the documented defaults. Stop on any command failure. Use a new path each time. The archive contains credentials in hashed form and private leave records, so do not commit it or post its contents.
@@ -1159,7 +1159,7 @@ The earlier run on `leave20perf-2210`, before [B28](#b28), provided a comparison
 
 On 22 December the agent inspected [the tracker](https://github.com/users/aspyring/projects/2) with GitHub CLI: 28 items, 22 Done, [#20](https://github.com/aspyring/leave/issues/20) In Progress and five Todo. The [initial image](#dated-evidence) lacks a confirmed capture date. The merged PRs include validation, but no explicit candidate self-review was found in the 19 descriptions, reviews or comments inspected. The live board is not a dated final snapshot. [QA31](#qa31) therefore fails the full traceability criterion.
 
-[QA32](#qa32) fails the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate hours and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) remain separate. The earlier clean-clone check was not repeated as a final submission exercise. No candidate hours or review actions were inferred.
+[QA32](#qa32) fails the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate manual QA and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) remain separate. The earlier clean-clone check was not repeated as a final submission exercise. The candidate has supplied [clock entries](./docs/evidence/log.csv) totalling 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December, with an estimated allocation to the effort phases below. This does not imply candidate manual review or completion of unexecuted work.
 
 **Remaining candidate checks.** These are suggested manual checks on disposable data, not additional claims of work completed.
 
@@ -1232,7 +1232,7 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 | <a name="qa29"></a>QA29 · **Pass**<br>Concurrent decisions | Send competing approval and rejection calls for one pending request.<br>**Expected:** Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | [22 Dec · Tests](#q20-races): Two authenticated reviewers: one 200 and one 409. Only the winner supplied saved metadata and a notification attempt.<br><br>**Earlier (Pass):** Approval returned 200 and rejection returned 409. Only one decision was stored, at version 2. The coordinated two-reviewer test passed.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa30"></a>QA30 · **Pass**<br>Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure.<br>**Expected:** Controls remain accessible and feedback explains the state and next action. | [22 Dec · Browser](#q20-journeys): Browser: both roles traversed controls by keyboard. Loading, empty, invalid, retry and confirmed states remained distinct.<br><br>**Earlier (Pass):** The agent used the keyboard and observed loading, empty lists, validation and a queue failure. Refresh restored the queue.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa31"></a>QA31 · **Fail**<br>Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR.<br>**Expected:** Required history and validation evidence are accessible. | [22 Dec · Review](#q20-handover): Review failed the full evidence criterion. The board and merge history exist, but dated board evidence and explicit candidate self-review are incomplete.<br><br>**Earlier (Partial):** The agent inspected the board, dependencies, initial image, commits and pull request validation. The capture date, progress and final board evidence and explicit self-review were incomplete.<br>[Agent regression](#mandatory-mvp-regression) |
-| <a name="qa32"></a>QA32 · **Fail**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | [22 Dec · Review](#q20-handover): Review found incomplete handover material, including hours and final diagram verification. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point.<br>[Agent regression](#mandatory-mvp-regression) |
+| <a name="qa32"></a>QA32 · **Fail**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | [22 Dec · Review](#q20-handover): The clock log supplied in [docs/evidence/log.csv](./docs/evidence/log.csv) records 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December. The README now includes an explicitly estimated phase allocation; the source log does not time individual activities within mixed sessions. Handover remains incomplete because candidate manual QA, final diagrams and README reconciliation, the unaided clean checkout and submission evidence remain open. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point. The log is now recorded and allocated, but the remaining checklist criteria are not complete.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa33"></a>QA33 · **Pass**<br>Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations.<br>**Expected:** Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | [22 Dec · Build](#q20-build): Automated: the complete Release suite passed 248 tests with no failures or skips. A focused repeat passed 54, not 54 additional tests.<br><br>**Earlier (Pass):** At [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) the Release suite recorded 159 passes, 0 failures and 0 skips, including competing PostgreSQL operations and rollback. Optional rules were deferred.<br>[Agent regression](#mandatory-mvp-regression) |
 
 ### Session security, dates and consistency
@@ -2089,24 +2089,38 @@ At 05:07 Mauritius time the agent began the [colour follow-up](#colour-and-calen
 
 On 22 December the agent also completed the [frontend coverage audit](#final-frontend-coverage-audit), including targeted failure checks, a dialog fix and a final regression. This is not candidate manual QA.
 
-Actual hours have not been entered. Use the clock-in and clock-out log, including learning time, rather than the estimates above. Each TODO below represents missing evidence, not zero hours.
+The candidate clock log in [docs/evidence/log.csv](./docs/evidence/log.csv) contains seven entries across 17–21 December 2026. The `Duration (minutes)` values total 1,404.5 minutes, or 23 hours 24.5 minutes. The `Duration (HH:MM:SS)` values instead total 23:24:34, a four-second discrepancy in the source log; the phase allocation below uses the minutes column consistently. The descriptions cover planning, journey documentation, design, initial setup, authentication, request endpoints, frontend work, persistence testing, public-holiday and half-day work, source documentation and notification/history implementation.
 
-The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). No candidate time entry was supplied for this increment.
+The CSV records session totals, not time against individual activities. I allocated mixed sessions across phases using their descriptions and marked those splits as estimates; only the overall logged total is directly recorded. The following crosswalk makes the estimates reviewable. Amounts are minutes, using the CSV's recorded `Duration (minutes)` values.
 
-The [#47](https://github.com/aspyring/leave/issues/47) work covered the shared read, dashboard, regression checks and [history verification](#manager-history-verification). Candidate effort remains for the clock log.
+| Log entry (2026) | Logged minutes | Estimated phase allocation (minutes) |
+|---|---:|---|
+| 17 Dec, 05:27 · Requirements brainstorming and specification | 20.1 | Planning 20.1 |
+| 17 Dec, 15:31 · Journey, requirements and initial diagrams | 46.4 | Planning 30; design diagrams 16.4 |
+| 17 Dec, 22:52 · Plan, diagrams, setup, backend and README | 533 | Planning 45; design diagrams 75; repository/setup 60; backend 293; QA/build checks 30; README 30 |
+| 18 Dec, 14:40 · Login, employee and manager flows | 187 | Frontend 187 |
+| 18 Dec, 22:39 · Persistence tests and MVP regression | 114 | QA and fixes 114 |
+| 21 Dec, 01:34 · Documentation, holidays, half days and UI | 314 | Backend 75; frontend 100; QA and fixes 25; README 114 |
+| 21 Dec, 21:32 · Mailpit, notifications, manager history and frontend cleanup | 190 | Backend 120; frontend 70 |
 
-| Phase | Approx. hours |
+This judgement-based split does not establish exact time spent on a specific feature, issue or activity. In particular, mixed entries cannot support an exact issue-level effort figure.
+
+The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). The 21 December 21:32 entry described starting Mailpit and implementing this notification work. Its estimated backend/frontend time is included below, but the log does not isolate a #26 subtotal.
+
+The [#47](https://github.com/aspyring/leave/issues/47) work covered the shared read, dashboard, regression checks and [history verification](#manager-history-verification). The 21 December 21:32 entry mentions manager history and its estimated backend/frontend allocation includes this work; the log does not give a separate issue duration.
+
+| Phase | Estimated hours |
 |---|---|
-| Planning and journey map | TODO |
-| Design diagrams | TODO |
-| Repository, Docker and database setup | TODO |
-| Backend (authentication, rules and endpoints) | TODO |
-| Frontend | TODO |
-| QA and fixes | TODO |
-| README and handover | TODO |
-| **Total** | TODO |
+| Planning and journey map | 1.59 |
+| Design diagrams | 1.52 |
+| Repository, Docker and database setup | 1.00 |
+| Backend (authentication, rules and endpoints) | 8.13 |
+| Frontend | 5.95 |
+| QA and fixes | 2.82 |
+| README and handover | 2.40 |
+| **Total from clock log** | **23.41** |
 
-The agent’s implementation and verification of [#43](https://github.com/aspyring/leave/issues/43) on 21 December 2026 are not candidate hours. No candidate duration was supplied for this change.
+The [#43](https://github.com/aspyring/leave/issues/43) work included public-holiday changes described in the 21 December 01:34 entry. Its 75-minute backend and 100-minute frontend allocations above are estimates across the described holiday, half-day and UI work, not an exact #43-only duration. Agent implementation and verification time is not included in the candidate clock log.
 
 ### AI tools used
 

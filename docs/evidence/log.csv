@@ -1,0 +1,8 @@
+﻿Date,Clock In,Clock Out,Duration (HH:MM:SS),Duration (minutes),Description
+2026-12-17,05:27:18,05:47:27,00:20:09,20.1,"-Brainstorming approaches for requirements engineering, drafting the requirements specification    -Decided to use the following conceptual models for their respective perspectives    -Functional: use case, data flow  Data: Class, ER"
+2026-12-17,15:31:56,16:18:19,00:46:23,46.4,"Using claude to document the journey map, open questions, assumptions, rules, risks, requirements, and drafting diagrams, based on my assumptions and direction"
+2026-12-17,22:52:12,07:45:12,08:53:00,533.0,"Finishing the plan, added more low level decisions and assumptions    finished use case, ER, class, dfd's    initialised repo, and project infrastructure, tested the backend build, frontend production build lint and type check, all passed, readme updated    created data models migrations and seed data    worked on Authentication and role checks    Request endpoints: create, list own, get one, with validation"
+2026-12-18,14:40:42,17:47:42,03:07:00,187.0,"Frontend #12 login flows, #13 employee flows #14 manager flows"
+2026-12-18,22:39:46,00:33:48,01:54:02,114.0,"data persistence tests, mvp regression, issue #18"
+2026-12-21,01:34:01,06:48:01,05:14:00,314.0,"Source code documentation, readme cleanup again    public holiday exclusion, half days and ui updates"
+2026-12-21,21:32:53,00:42:53,03:10:00,190.0,"researched mailpit and started implementing #26, email notifications, manager decision history implementation, and frontend cleanup"
