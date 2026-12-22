@@ -117,7 +117,8 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
           </AlertDialogDescription>
         </AlertDialogHeader>
         {rejecting && (
-          <div className="space-y-2 text-sm">
+          // Let the grid item shrink even when the content-sized textarea holds one long word.
+          <div className="min-w-0 space-y-2 text-sm">
             <label htmlFor="reason" className="block font-medium">Rejection reason (required)</label>
             <Textarea id="reason" ref={input} required value={reason} readOnly={saving}
               className="max-h-40 min-h-24 border-input"
