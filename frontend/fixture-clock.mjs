@@ -1,5 +1,10 @@
 import { allocationYears } from "./src/lib/balances.ts";
 
+// Reserve a second isolated pair so a fresh run need not interrupt an expiry observation.
+const secondary = process.argv.includes("--secondary");
+export const base = secondary ? "http://localhost:13211" : "http://localhost:13191";
+export const apiOrigin = secondary ? "http://localhost:18211" : "http://localhost:18191";
+
 /**
  * Anchor both scripts three days before the seeded Christmas holiday and advance
  * to the following Mauritius midnight for the rollover probe. The API clock and

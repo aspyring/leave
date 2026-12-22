@@ -4,11 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { setFixtureClock } from "./fixture-clock.mjs";
+import { apiOrigin, base, setFixtureClock } from "./fixture-clock.mjs";
 import axe from "axe-core";
 import { mkdir } from "node:fs/promises";
 
-const base = "http://localhost:13191";
 const password = process.env.UI19_PASSWORD;
 assert(password, "Supply the isolated demo password as UI19_PASSWORD.");
 const output = process.env.UI19_SCREENSHOTS;
@@ -95,6 +94,8 @@ async function inspect(page, name, capture = true) {
 async function login(theme, who) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: "light", hasTouch: true });
   page.setDefaultTimeout(10000);
+  await page.context().route("**/api/**", route =>
+    new URL(route.request().url()).origin === apiOrigin ? route.continue() : route.abort());
   page.on("pageerror", error => problems.push(error.message));
   page.on("console", message => {
     if (/hydration|did not match/i.test(message.text())) problems.push(message.text());
