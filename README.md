@@ -1159,7 +1159,7 @@ The earlier run on `leave20perf-2210`, before [B28](#b28), provided a comparison
 
 On 22 December the agent inspected [the tracker](https://github.com/users/aspyring/projects/2) with GitHub CLI: 28 items, 22 Done, [#20](https://github.com/aspyring/leave/issues/20) In Progress and five Todo. The [initial image](#dated-evidence) lacks a confirmed capture date. The merged PRs include validation, but no explicit candidate self-review was found in the 19 descriptions, reviews or comments inspected. The live board is not a dated final snapshot. [QA31](#qa31) therefore fails the full traceability criterion.
 
-[QA32](#qa32) fails the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate hours and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) remain separate. The earlier clean-clone check was not repeated as a final submission exercise. No candidate hours or review actions were inferred.
+[QA32](#qa32) fails the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate manual QA and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) remain separate. The earlier clean-clone check was not repeated as a final submission exercise. The candidate has supplied [clock entries](./docs/evidence/log.csv) totalling 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December, with an estimated allocation to the effort phases below. This does not imply candidate manual review or completion of unexecuted work.
 
 **Remaining candidate checks.** These are suggested manual checks on disposable data, not additional claims of work completed.
 
@@ -1232,7 +1232,7 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 | <a name="qa29"></a>QA29 · **Pass**<br>Concurrent decisions | Send competing approval and rejection calls for one pending request.<br>**Expected:** Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | [22 Dec · Tests](#q20-races): Two authenticated reviewers: one 200 and one 409. Only the winner supplied saved metadata and a notification attempt.<br><br>**Earlier (Pass):** Approval returned 200 and rejection returned 409. Only one decision was stored, at version 2. The coordinated two-reviewer test passed.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa30"></a>QA30 · **Pass**<br>Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure.<br>**Expected:** Controls remain accessible and feedback explains the state and next action. | [22 Dec · Browser](#q20-journeys): Browser: both roles traversed controls by keyboard. Loading, empty, invalid, retry and confirmed states remained distinct.<br><br>**Earlier (Pass):** The agent used the keyboard and observed loading, empty lists, validation and a queue failure. Refresh restored the queue.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa31"></a>QA31 · **Fail**<br>Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR.<br>**Expected:** Required history and validation evidence are accessible. | [22 Dec · Review](#q20-handover): Review failed the full evidence criterion. The board and merge history exist, but dated board evidence and explicit candidate self-review are incomplete.<br><br>**Earlier (Partial):** The agent inspected the board, dependencies, initial image, commits and pull request validation. The capture date, progress and final board evidence and explicit self-review were incomplete.<br>[Agent regression](#mandatory-mvp-regression) |
-| <a name="qa32"></a>QA32 · **Fail**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | [22 Dec · Review](#q20-handover): Review found incomplete handover material, including hours and final diagram verification. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point.<br>[Agent regression](#mandatory-mvp-regression) |
+| <a name="qa32"></a>QA32 · **Fail**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | [22 Dec · Review](#q20-handover): The clock log supplied in [docs/evidence/log.csv](./docs/evidence/log.csv) records 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December. The README now includes an explicitly estimated phase allocation; the source log does not time individual activities within mixed sessions. Handover remains incomplete because candidate manual QA, final diagrams and README reconciliation, the unaided clean checkout and submission evidence remain open. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point. The log is now recorded and allocated, but the remaining checklist criteria are not complete.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa33"></a>QA33 · **Pass**<br>Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations.<br>**Expected:** Applicable high-risk checks in [3.7](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | [22 Dec · Build](#q20-build): Automated: the complete Release suite passed 248 tests with no failures or skips. A focused repeat passed 54, not 54 additional tests.<br><br>**Earlier (Pass):** At [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) the Release suite recorded 159 passes, 0 failures and 0 skips, including competing PostgreSQL operations and rollback. Optional rules were deferred.<br>[Agent regression](#mandatory-mvp-regression) |
 
 ### Session security, dates and consistency
@@ -2089,24 +2089,38 @@ At 05:07 Mauritius time the agent began the [colour follow-up](#colour-and-calen
 
 On 22 December the agent also completed the [frontend coverage audit](#final-frontend-coverage-audit), including targeted failure checks, a dialog fix and a final regression. This is not candidate manual QA.
 
-Actual hours have not been entered. Use the clock-in and clock-out log, including learning time, rather than the estimates above. Each TODO below represents missing evidence, not zero hours.
+The candidate clock log in [docs/evidence/log.csv](./docs/evidence/log.csv) contains seven entries across 17–21 December 2026. The `Duration (minutes)` values total 1,404.5 minutes, or 23 hours 24.5 minutes. The `Duration (HH:MM:SS)` values instead total 23:24:34, a four-second discrepancy in the source log; the phase allocation below uses the minutes column consistently. The descriptions cover planning, journey documentation, design, initial setup, authentication, request endpoints, frontend work, persistence testing, public-holiday and half-day work, source documentation and notification/history implementation.
 
-The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). No candidate time entry was supplied for this increment.
+The CSV records session totals, not time against individual activities. I allocated mixed sessions across phases using their descriptions and marked those splits as estimates; only the overall logged total is directly recorded. The following crosswalk makes the estimates reviewable. Amounts are minutes, using the CSV's recorded `Duration (minutes)` values.
 
-The [#47](https://github.com/aspyring/leave/issues/47) work covered the shared read, dashboard, regression checks and [history verification](#manager-history-verification). Candidate effort remains for the clock log.
+| Log entry (2026) | Logged minutes | Estimated phase allocation (minutes) |
+|---|---:|---|
+| 17 Dec, 05:27 · Requirements brainstorming and specification | 20.1 | Planning 20.1 |
+| 17 Dec, 15:31 · Journey, requirements and initial diagrams | 46.4 | Planning 30; design diagrams 16.4 |
+| 17 Dec, 22:52 · Plan, diagrams, setup, backend and README | 533 | Planning 45; design diagrams 75; repository/setup 60; backend 293; QA/build checks 30; README 30 |
+| 18 Dec, 14:40 · Login, employee and manager flows | 187 | Frontend 187 |
+| 18 Dec, 22:39 · Persistence tests and MVP regression | 114 | QA and fixes 114 |
+| 21 Dec, 01:34 · Documentation, holidays, half days and UI | 314 | Backend 75; frontend 100; QA and fixes 25; README 114 |
+| 21 Dec, 21:32 · Mailpit, notifications, manager history and frontend cleanup | 190 | Backend 120; frontend 70 |
 
-| Phase | Approx. hours |
+This judgement-based split does not establish exact time spent on a specific feature, issue or activity. In particular, mixed entries cannot support an exact issue-level effort figure.
+
+The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). The 21 December 21:32 entry described starting Mailpit and implementing this notification work. Its estimated backend/frontend time is included below, but the log does not isolate a #26 subtotal.
+
+The [#47](https://github.com/aspyring/leave/issues/47) work covered the shared read, dashboard, regression checks and [history verification](#manager-history-verification). The 21 December 21:32 entry mentions manager history and its estimated backend/frontend allocation includes this work; the log does not give a separate issue duration.
+
+| Phase | Estimated hours |
 |---|---|
-| Planning and journey map | TODO |
-| Design diagrams | TODO |
-| Repository, Docker and database setup | TODO |
-| Backend (authentication, rules and endpoints) | TODO |
-| Frontend | TODO |
-| QA and fixes | TODO |
-| README and handover | TODO |
-| **Total** | TODO |
+| Planning and journey map | 1.59 |
+| Design diagrams | 1.52 |
+| Repository, Docker and database setup | 1.00 |
+| Backend (authentication, rules and endpoints) | 8.13 |
+| Frontend | 5.95 |
+| QA and fixes | 2.82 |
+| README and handover | 2.40 |
+| **Total from clock log** | **23.41** |
 
-The agent’s implementation and verification of [#43](https://github.com/aspyring/leave/issues/43) on 21 December 2026 are not candidate hours. No candidate duration was supplied for this change.
+The [#43](https://github.com/aspyring/leave/issues/43) work included public-holiday changes described in the 21 December 01:34 entry. Its 75-minute backend and 100-minute frontend allocations above are estimates across the described holiday, half-day and UI work, not an exact #43-only duration. Agent implementation and verification time is not included in the candidate clock log.
 
 ### AI tools used
 
