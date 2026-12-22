@@ -55,9 +55,9 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 
 ## 1. Product summary
 
-I wanted an employee to be able to answer two questions without having to ask a manager: “Has my request been decided?” and, if it was rejected, “Why?” That meant saving the decision with the request so the answer would still be there after the employee signed out.
+This is a leave management application where employees in a certain company can apply for leaves (annual,sick). Their managers can then approve or reject (with reason) these leave requests
 
-I kept the approval process simple. Managers share one queue, so there is no need to maintain reporting lines. Payroll integration, statutory eligibility and leave accrual are outside the scope of this exercise. The [original plan](#3-plan) also covers optional features. The [delivered rules](#7-rules-and-assumptions) and [limitations](#known-limitations) describe what works today.
+I kept the approval process simple. Managers share one queue, so there is no need to maintain reporting lines. The [original plan](#3-plan) also covers optional features. The [delivered rules](#7-rules-and-assumptions) and [limitations](#known-limitations) describe what works today.
 
 ### How the application works
 
@@ -95,7 +95,7 @@ I kept the approval process simple. Managers share one queue, so there is no nee
 
 ## 2. Setup guide
 
-This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)) plus [local email capture](#decision-emails-in-mailpit), initialises the core leave database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
+This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)) plus [local email tester](#decision-emails-in-mailpit), initialises the database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
 
 ### Prerequisites
 
@@ -103,14 +103,17 @@ Use Docker with Linux containers and Docker Compose v2 or v5. Verified on Window
 
 ### Clone and configure
 
+#### Step 1
+
 ```powershell
 git clone https://github.com/aspyring/leave.git
 cd leave
 Copy-Item .env.example .env
 ```
-
+#### Step 2
 Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup. On macOS or Linux, use `cp .env.example .env` to copy it.
 
+#### Step 3
 Generate `JWT_SIGNING_KEY` in that same ignored file. In PowerShell:
 
 ```powershell
@@ -120,6 +123,7 @@ try { $keyGenerator.GetBytes($keyBytes) } finally { $keyGenerator.Dispose() }
 [Convert]::ToBase64String($keyBytes)
 ```
 
+#### Step 3?
 On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored file; do not share it. For a host-run API set `Authentication__SigningKey` instead.
 
 | Variable | Purpose |
@@ -136,7 +140,7 @@ On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored f
 Use `localhost` and the same scheme for the frontend and API URLs; do not mix `localhost` and `127.0.0.1`. These HTTP defaults are for local use only. PostgreSQL initialises its database/user/password on an empty volume; editing those variables later does not update an existing database.
 
 ### Build and start
-
+#### Step 5
 For an existing installation, read the [upgrade procedure](#upgrading-an-existing-database) **before** starting the new version.
 
 ```powershell
@@ -150,29 +154,25 @@ docker compose ps
 | Frontend | [http://localhost:3000](http://localhost:3000) opens sign-in or restores your session. Use a [seeded account](#seeded-test-users); expect Employee home or Manager home. |
 | ASP.NET Core API | [http://localhost:8080/api/health](http://localhost:8080/api/health) for API liveness, or [http://localhost:8080/api/health/database](http://localhost:8080/api/health/database) for the database round trip. Both return `{"status":"ok"}` when available; the database endpoint returns HTTP 503 when it cannot connect. |
 | PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
-| Mailpit | [Open the local inbox](http://127.0.0.1:8025) using `127.0.0.1`, not the application hostname. SMTP is not published to the host. |
+| Mailpit | [Open the local inbox](http://127.0.0.1:8025) using `127.0.0.1:8025`, not the application hostname. |
 
-The frontend and API bind to host loopback only. Next.js serves the page; the browser calls ASP.NET Core directly, which runs a read-only `SELECT 1` for the database health endpoint. There is no Next.js proxy.
 
-To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. If an endpoint is briefly unavailable just after Compose reports the containers running, check `docker compose logs backend` for **Database migrations and seed completed**. A migration or seed failure stops API startup.
 
-### Decision emails in Mailpit
+To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. 
 
-[Mailpit](https://mailpit.axllent.org/docs/) is a shared, local email viewer for synthetic data. **It does not deliver to real employee inboxes.** Anyone who can open it can read both employees’ messages, including rejection reasons. Keep the application on `localhost` and the inbox on `127.0.0.1`: the host-only authentication cookie covers `/api`, which Mailpit also uses, and ports do not isolate cookies ([K3.8](#k3-8)). Do not enable relaying or forwarding.
+### Leave request outcome (decision) emails in Mailpit
+
+[Mailpit](https://mailpit.axllent.org/docs/) is a shared, local email viewer for dummy data. **It does not deliver to real employee inboxes.** Anyone who can open it can read both employees’ messages, including rejection reasons. Keep the application on `localhost` and the inbox on `127.0.0.1:8025`: the host-only authentication cookie covers `/api`, which Mailpit also uses, and ports do not isolate cookies ([K3.8](#k3-8)).
 
 1. Follow [both browser workflows](#try-both-browser-workflows) with separate employee and manager profiles. Submit two requests on available dates. Approve one and reject the other with a synthetic explanation.
 2. Open [Mailpit](http://127.0.0.1:8025) and match the request numbers and recipients. Compare **HTML**, **Text** and **Raw**. Only the rejection should have an explanation. No message is sent on submission or cancellation.
 3. Open **View my leave requests** in the employee profile. Sign in if prompted and compare **My requests** and the relevant year's balance with the email. The link carries no credentials and grants no access of its own.
 
-The [Compose settings](./compose.yaml) explicitly enable capture in `LocalAssessment`. Outside Compose, notifications default to off. Set `DECISION_EMAIL_ENABLED=false` and recreate the backend to turn off attempts. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME` set the synthetic sender. The [validated settings](./backend/Notifications/DecisionEmailOptions.cs) require the `LocalMailpit` policy, the internal Simple Mail Transfer Protocol (SMTP) endpoint `mailpit:1025` and the same trusted `localhost` origin as `FRONTEND_ORIGIN`. Only this assessment transport permits plaintext without authentication. No external transport is implemented.
-
-[Mailpit v1.35.1](https://github.com/axllent/mailpit/releases/tag/v1.35.1) stores captures in `mailpit-data` at `/data/mailpit.db`, separate from PostgreSQL. The [retention settings](https://mailpit.axllent.org/docs/configuration/runtime-options/) periodically remove messages beyond 500 or older than seven days. Normal restarts and recreation preserve retained mail. Removing the volume deletes it. The container uses `Indian/Mauritius`.
-
 If the inbox cannot start, `docker compose up -d --build db backend frontend` still starts the core services. Restore capture with `docker compose up -d mailpit`. An absent email is **not** a reason to repeat a decision: check the saved outcome first. The API logs acceptance or a warning with the request reference and trace ID, not message data. See [failure behaviour](#decision-email-verification).
 
 ### Upgrading an existing database
 
-**Do not start the new backend against the candidate's existing database without separate approval.** Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume. Never remove `leave_postgres-data`.
+Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume.
 
 1. Confirm the intended Compose project and database service with `docker compose ps`. Stop the old frontend, backend and any other writers. Leave only PostgreSQL running. Older writers can reserve the wrong duration.
 2. Make a private backup outside the repository. Use the actual configured database and role; the commands below use the documented defaults. Stop on any command failure. Use a new path each time. The archive contains credentials in hashed form and private leave records, so do not commit it or post its contents.
