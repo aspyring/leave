@@ -39,6 +39,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
    - [Decision email verification](#decision-email-verification)
    - [Manager history verification](#manager-history-verification)
    - [Frontend accessibility verification](#frontend-accessibility-verification)
+   - [Colour and calendar follow-up](#colour-and-calendar-follow-up)
 10. [Defects, fixes and retests](#10-defects-fixes-and-retests)
 11. [Status and limitations](#11-status-and-limitations)
 12. [Effort and AI record](#12-effort-and-ai-record)
@@ -1083,7 +1084,7 @@ The agent’s [automated tests](#automated-regression-tests), [browser automatio
 | <a name="qa41"></a>QA41 · **Pass**<br>Version pinning and strict TypeScript | Inspect manifests, lockfiles, Docker image tags and TypeScript configuration; record runtime versions; run frontend type check and frontend/backend builds.<br>**Expected:** Compatible confirmed major versions are used; exact versions are recorded and pinned; no floating latest tags; strict type checking and builds succeed. | The agent reviewed lockfiles, strict TypeScript, .NET SDK 10.0.404 on the host and 10.0.405 in the image, ASP.NET runtime 10.0.16, PostgreSQL 18.7, Node.js 24.13.0, Next.js 16.5.3, React 19.3.1 and TypeScript 5.9.3. Builds and checks passed.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa42"></a>QA42 · **Pass**<br>Layered backend review | Follow the [backend review procedure](#backend-review-procedure).<br>**Expected:** The API owns access and business rules. The browser calls it directly. | The agent traced the three workflow controllers, role checks, DTO mapping, shared transactional service, pure calculator, request-scoped EF Core context and direct browser calls. The optional balance helper was absent.<br>[Agent regression](#mandatory-mvp-regression)<br>[Later balance checks](#leave-balance-verification) |
 | <a name="qa43"></a>QA43 · **Not tested**<br>Lightweight performance (Should) | Warm up local Compose; seed 1,000 dummy requests; exercise representative API reads and writes with 10 concurrent authenticated users; time representative page loads. Record machine, workload, tool, sample count and timings.<br>**Expected:** API p95 at or below 500 ms; typical page loading within 2 seconds; no unexpected server errors. | The planned workload was deferred ([D27](#d27)). Regression timings do not establish application performance.<br>[Scope](#scope-boundaries-and-open-decisions) · [Status](#known-limitations) |
-| <a name="qa44"></a>QA44 · **Pass**<br>Selected accessibility and responsive criteria | Inspect desktop/tablet layouts, keyboard traversal, visible focus, associated labels, contrast, text status indicators, error association and dialog focus.<br>**Expected:** Selected criteria in [NFR-06](#nfr-06) are met; no claim of full WCAG compliance. | Earlier, the agent sampled keyboard navigation, layouts, focus outlines, error associations, dialogs, contrast and axe results. The earlier check was partial. On 22 December the agent completed the [selected matrix](#frontend-accessibility-verification) in both themes.<br>[Agent regression](#mandatory-mvp-regression) |
+| <a name="qa44"></a>QA44 · **Pass**<br>Selected accessibility and responsive criteria | Inspect desktop/tablet layouts, keyboard traversal, visible focus, associated labels, contrast, text status indicators, error association and dialog focus.<br>**Expected:** Selected criteria in [NFR-06](#nfr-06) are met; no claim of full WCAG compliance. | Earlier, the agent sampled keyboard navigation, layouts, focus outlines, error associations, dialogs, contrast and axe results. The earlier check was partial. On 22 December the agent completed the [selected matrix](#frontend-accessibility-verification) in both themes.<br>[Agent regression](#mandatory-mvp-regression) The [colour follow-up](#colour-and-calendar-follow-up) repeated the browser matrix. |
 | <a name="qa45"></a>QA45 · **Pass**<br>Error contract and safe logging | Exercise invalid input, unauthenticated/forbidden access, absent resource, stale state and controlled unexpected error; inspect Docker logs and exercise relevant startup and failure events.<br>**Expected:** Appropriate 400/401/403/404/409/500 responses using ProblemDetails where applicable; actionable UI feedback, correlated structured logs, no exposed stack traces, credentials, JWTs or sensitive leave reasons. | The agent verified ProblemDetails for 400, 401, 403, 404, 409 and 500, startup failure, matching log entries, manager recovery and safe error handling.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa46"></a>QA46 · **Pass**<br>Role-specific navigation and focused views | Sign in as both roles; inspect default dashboard and links; visit the other role's protected route; check optional screens only when delivered.<br>**Expected:** Each role lands on its permitted dashboard with shared layout and relevant actions; forbidden routes cannot reveal protected data; optional screens match delivered scope. | Each role returned to its own dashboard when visiting the other role’s route. No optional links appeared.<br>[Agent regression](#mandatory-mvp-regression) |
 | <a name="qa47"></a>QA47 · **Pass**<br>Action feedback and confirmation | Exercise valid and invalid submission, edit if delivered, approve, reject and cancel; dismiss then confirm each terminal dialog; simulate slow response, API failure, stale version and session expiry.<br>**Expected:** Field errors and persistent failures are actionable; success toast and refreshed data match persistence; pending mutation controls prevent duplicate clicks; dismissing confirmations causes no mutation; conflict prompts review again; expiry explains reauthentication. | The agent dismissed and then confirmed all three final actions. The checks included delayed submission, stale approval, an API outage and browser session expiry. Editing was deferred.<br>[Agent regression](#mandatory-mvp-regression) |
@@ -1586,9 +1587,51 @@ The compact header keeps the theme available before and after authentication. Th
 
 The [shared list](./frontend/src/components/request-list.tsx) keeps each row a single keyboard stop. The employee status filter does not change the balance year or make another request. The manager queue is oldest first. History is newest first and its details have no decision controls ([D60](#d60), [D62](#d62)). Refresh replaces the snapshot, not the filter. The [availability hooks](./frontend/src/components/use-availability.ts) distinguish missing data from a free period. Saved durations are displayed without recalculating them against today's holidays.
 
+#### Colour and calendar follow-up
+
+**22 December 2026, after candidate review.** The application retained its layout and [theme architecture](#d61). Shared [colour tokens](./frontend/src/app/globals.css) now separate Zinc supporting text from stronger dates and durations. Indigo highlights availability, active navigation, filters and selection. The [same status component](./frontend/src/components/request-details.tsx) pairs each outcome with a distinct surface and a text label, including in read-only history.
+
+Comparison with the earlier calendar showed that [explicit dismissal](https://github.com/aspyring/leave/commit/f579ef4) had not been reverted. The legend had retained much of its original wording. The shared button and calendar styles did, however, override the intended selection colours ([B25](#b25)). The picker now distinguishes a holiday diamond, a provisional asterisk, dotted weekends, crossed-out dates and occupied periods. The summary names the booked half. A list of holidays follows the compact legend.
+
+The agent inspected the isolated production application in Chromium and reviewed the captures below. These ratios use resolved foreground and background colours, not just palette definitions. The browser regression checks unrounded values; the table rounds to two decimal places.
+
+| Sample | Light | Dark |
+|---|---:|---:|
+| Approved / Rejected | 6.49 / 6.80 | 10.62 / 8.51 |
+| Pending / Cancelled | 6.37 / 7.03 | 10.39 / 10.08 |
+| Balance value on tinted card | 7.27 | 8.40 |
+| Muted request metadata on hover | 6.00 | 5.81 |
+| Active manager view, selected filter, checked radio label and range interior | 7.07 | 6.71 |
+| Focus outline against the page beside the outcome selector | 7.57 | 9.98 |
+| Normal range endpoint or selected single day | 7.90 | 9.98 |
+| Hovered endpoint | 9.93 | 13.34 |
+| Disabled holiday / submitting button | 5.41 / 5.49 | 5.84 / 5.81 |
+| Leave type validation message | 6.47 | 9.33 |
+
+For [QA44](#qa44), the first expanded fixture exposed four name mismatches for a partially occupied day ([B26](#b26)). After correction, `node frontend/accessibility.mjs` completed 48 scans with zero violations and 288 width checks without overflow. The script turns off touch emulation for the mouse hover test, verifies that the hover media query matches, then restores touch. Separate probes verified both complementary half-day choices, the provisional March holiday and an empty June holiday list. Date selection and Use this day left the picker open; Done and Escape dismissed it. The initial April empty-month probe used the wrong fixture: 7 April is Ougadi.
+
+The isolated `colour19` project used fresh credentials and volumes. SQL showed two Pending, two Approved, one Rejected and one Cancelled request; Mailpit contained three messages. A deliberately held and aborted submission allowed the agent to measure the disabled button without creating a request. In `frontend`, `node --test *.test.mjs` passed 43 tests with no failures or skips before and after the change. `npm run lint -- --max-warnings 0`, `npm run typecheck`, `npm run build` and the Compose build passed. The earlier backend and real zoom results below are historical, not repeated for this visual increment. Browser coverage remains subject to [K9](#k9).
+
+| Current screen | Light | Dark |
+|---|---|---|
+| Sign in | [Light](./docs/evidence/ui19-colour/light-login.png) | [Dark](./docs/evidence/ui19-colour/dark-login.png) |
+| My requests | [Light](./docs/evidence/ui19-colour/light-employee.png) | [Dark](./docs/evidence/ui19-colour/dark-employee.png) |
+| New request | [Light](./docs/evidence/ui19-colour/light-form.png) | [Dark](./docs/evidence/ui19-colour/dark-form.png) |
+| Full-day range | [Light](./docs/evidence/ui19-colour/light-full.png) | [Dark](./docs/evidence/ui19-colour/dark-full.png) |
+| Half day | [Light](./docs/evidence/ui19-colour/light-half.png) | [Dark](./docs/evidence/ui19-colour/dark-half.png) |
+| Employee details | [Light](./docs/evidence/ui19-colour/light-details.png) | [Dark](./docs/evidence/ui19-colour/dark-details.png) |
+| Cancellation | [Light](./docs/evidence/ui19-colour/light-cancel.png) | [Dark](./docs/evidence/ui19-colour/dark-cancel.png) |
+| Pending queue | [Light](./docs/evidence/ui19-colour/light-queue.png) | [Dark](./docs/evidence/ui19-colour/dark-queue.png) |
+| Decision history | [Light](./docs/evidence/ui19-colour/light-history.png) | [Dark](./docs/evidence/ui19-colour/dark-history.png) |
+| Historical details | [Light](./docs/evidence/ui19-colour/light-decision.png) | [Dark](./docs/evidence/ui19-colour/dark-decision.png) |
+| Review | [Light](./docs/evidence/ui19-colour/light-review.png) | [Dark](./docs/evidence/ui19-colour/dark-review.png) |
+| Approval | [Light](./docs/evidence/ui19-colour/light-approve.png) | [Dark](./docs/evidence/ui19-colour/dark-approve.png) |
+| Rejection | [Light](./docs/evidence/ui19-colour/light-reject.png) | [Dark](./docs/evidence/ui19-colour/dark-reject.png) |
+| Partially occupied day | [Light](./docs/evidence/ui19-colour/light-occupied.png) | [Dark](./docs/evidence/ui19-colour/dark-occupied.png) |
+
 #### Browser evidence
 
-The following are production UI captures with synthetic accounts. The three earlier captures predate the theme selector. The after images include real keyboard focus; they are not the design mockups.
+The following original redesign captures are retained for comparison with the [current screens](#colour-and-calendar-follow-up). The three earlier captures predate the theme selector. These are real application screens with synthetic accounts.
 
 | Screen | Before | Light | Dark |
 |---|---|---|---|
@@ -1633,7 +1676,7 @@ Independent SQL showed two Approved, two Rejected, one Pending and one Cancelled
 The [browser script](./frontend/accessibility.mjs) supplements manual testing ([D33](#d33), [K9](#k9)). Playwright drives focus, touch and viewport changes; axe scans the rendered states. Both are pinned development dependencies, not runtime UI libraries. The script does not submit or decide leave. It uses real sign-in and sign-out, intercepts selected failures and empty reads, and fixes the browser date to 22 December 2026 for deterministic calendar navigation. It does not change the server clock.
 
 1. Use a separate Compose project, a separate environment file with fresh credentials, and a port override replacing the default bindings. Set `FRONTEND_ORIGIN=http://localhost:13191`, `NEXT_PUBLIC_API_BASE_URL=http://localhost:18191` and publish only `127.0.0.1:13191:3000`, `127.0.0.1:18191:8080` and `127.0.0.1:18192:8025`. Rebuild the frontend with that API URL. Do not point the browser at the development project.
-2. Prepare Employee 1 with a Pending, an Approved and a Rejected request. The recorded run used 11–13 January 2027 (Rejected, Approved, Pending respectively), with 5–6 January available. If these fixture dates are past the business date, use an isolated historical snapshot or create equivalent requests on later eligible dates. The assessment allocation window still applies.
+2. Prepare Employee 1 with a Pending, an Approved and a Rejected request. The recorded run used 11–13 January 2027 (Rejected, Approved, Pending respectively), with 5–6 January available. The updated range check needs 4–6 January available. To reproduce all four badges and the occupied half, use 7 January AM (Approved), 11 January (Rejected), 12 January (Cancelled) and 13 January (Pending) in 2027. If these fixture dates are past the business date, use an isolated historical snapshot or create equivalent requests on later eligible dates. The assessment allocation window still applies.
 3. From `frontend`, after `npm ci`, run `npx playwright install chromium`. Supply the isolated demo password through `UI19_PASSWORD` in the test process and run `node accessibility.mjs`. Optionally set `UI19_CHROMIUM` to the installed full Chromium executable and `UI19_SCREENSHOTS` to a fresh capture directory. Do not overwrite historical evidence. The separate mutation, SQL, Mailpit, contrast and real tab-zoom observations above are not all repeated by this script.
 
 ## 10. Defects, fixes and retests
@@ -1666,6 +1709,8 @@ The agent did not reproduce any new defect in the mandatory workflow at [74b97ea
 | <a name="b22"></a>B22<br>[QA44](#qa44) | The first live calendar scan flagged a mismatch between visible digits and the default English ordinal in the accessible name. | Use British full dates in Mauritius time with the same numeral, retaining selection, holiday and booking information. Both calendar modes passed the subsequent scans. | Fixed and retested |
 | <a name="b23"></a>B23<br>[QA30](#qa30) | Activate Sign in with invalid credentials or Sign out with a failed response. Disabling the active button left focus on the body. | When focus was released, focus the persistent alert without moving focus from an active input. Keyboard retests reached both alerts and the next retry in both themes. | Fixed and retested |
 | <a name="b24"></a>B24<br>[QA44](#qa44) | Force session verification to fail. The fallback replaced the page without a level-one heading, causing an axe finding in both themes. | Give the checking and unavailable views a heading. The repeated failure and retry journeys passed; neither final scan reported the missing heading. | Fixed and retested |
+| <a name="b25"></a>B25<br>[QA44](#qa44) | Select 4–6 January and hover the end in dark mode. The ghost hover replaced the fill but retained dark text ([original](./docs/evidence/ui19-colour/before-dark-hover.png), 1.34:1). The calendar also painted the interior grey. | Use the filled button variant for selected endpoints and an explicit Indigo interior. The [retest](#colour-and-calendar-follow-up) measured 13.34:1 on dark hover and 9.93:1 on light hover. The keyboard and touch journeys still passed. | Fixed and retested |
+| <a name="b26"></a>B26<br>[QA44](#qa44) | With a morning booked, both modes in both themes concatenated the visible number and AM while the accessible name used only the long period. The original empty-period fixture had not exposed this case. | Separate the marker from the number and include the abbreviation, spoken period and full date in the name. The AM matrix and separate PM checks passed, including selection of the free period. | Fixed and retested |
 
 ---
 
@@ -1744,6 +1789,8 @@ I set a flexible budget of 24 hours to divide the work across the seven calendar
 
 The agent began the implementation baseline at 00:26 Mauritius time on 22 December, after the design review. Work included theme integration, employee and manager changes, browser checks, defect retests and evidence. The first implementation session ran until about 00:56. The agent resumed evidence and documentation work at 04:52 after an interruption. The gap is not recorded as work. This is an agent activity record, not a candidate time entry. No candidate clock log was supplied for [#19](https://github.com/aspyring/leave/issues/19).
 
+At 05:07 Mauritius time the agent began the [colour follow-up](#colour-and-calendar-follow-up). No candidate time was inferred from this session.
+
 Actual hours have not been entered. Use the clock-in and clock-out log, including learning time, rather than the estimates above. Each TODO below represents missing evidence, not zero hours.
 
 The [decision email work](#decision-email-verification) included SMTP integration, failure isolation, browser checks and the [resolver retest](#b15). No candidate time entry was supplied for this increment.
@@ -1789,6 +1836,7 @@ The table records each contribution at the time it was made. A pending review re
 | Codex ([#26](https://github.com/aspyring/leave/issues/26)) | Checked official Mailpit and package sources when Context7 was unavailable, implemented the approved design, tested SMTP and recorded [agent evidence](#decision-email-verification). | Candidate review and actual hours remain separate. |
 | Codex ([#47](https://github.com/aspyring/leave/issues/47)) | Implemented the approved read and dashboard, extended integration tests and ran isolated [browser and persistence checks](#manager-history-verification). Context7 was unavailable; existing project patterns were used. | Candidate review remains separate. |
 | Codex ([#19](https://github.com/aspyring/leave/issues/19)) | Audited the merged screens, rendered design alternatives and implemented the approved changes. Context7 was unavailable; checked official shadcn and next-themes guidance, package metadata and installed source. | [Browser, database and build evidence](#frontend-accessibility-verification) is agent-executed. Candidate review is outstanding. |
+| Codex ([#19](https://github.com/aspyring/leave/issues/19) follow-up) | Applied the candidate's palette feedback, inspected the earlier picker and tested resolved CSS in Chromium. | [Contrast, screenshots and regression results](#colour-and-calendar-follow-up). Candidate review remains separate. |
 
 ---
 
