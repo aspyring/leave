@@ -16,12 +16,7 @@ I built this leave management application for the Grubbs Co. Product Full Stack 
 1. [Product summary](#1-product-summary)
    - [How the application works](#how-the-application-works)
    - [Technical glossary](#technical-glossary)
-2. [Setup guide](#2-setup-guide)
-   - [Test accounts](#seeded-test-users) · [Authentication API](#authentication-api) · [Tests](#tests)
-   - [Try both browser workflows](#try-both-browser-workflows) · [Existing database upgrade](#upgrading-an-existing-database)
-   - [Mauritius public holidays](#mauritius-public-holidays) · [Employee requests API](#employee-requests-api)
-   - [Decision emails in Mailpit](#decision-emails-in-mailpit)
-   - [Manager requests API](#manager-requests-api)
+2. [Setup guide](#2-setup-guide) · [Accounts](#seeded-test-users) · [Walkthrough](#try-both-browser-workflows) · [Tests](#tests)
 3. [Plan](#3-plan)
    - [Questions](#32-open-questions-and-my-answers) · [Assumptions](#33-assumptions) · [Rules](#34-proposed-rules) · [Risks](#36-risks)
    - [Verification plan](#37-verification-plan)
@@ -95,26 +90,24 @@ I kept the approval process simple. Managers share one queue, so there is no nee
 
 ## 2. Setup guide
 
-This setup starts the frontend, API and PostgreSQL ([#6](https://github.com/aspyring/leave/issues/6)) plus [local email tester](#decision-emails-in-mailpit), initialises the database ([#7](https://github.com/aspyring/leave/issues/7)), and serves the [authentication](#authentication-api), [employee](#employee-requests-api) and [manager](#manager-requests-api) APIs. [Frontend authentication](https://github.com/aspyring/leave/issues/12) lets each user sign in to the appropriate dashboard. Employees can submit and inspect requests in the browser. Managers can [review and decide requests in the browser](#try-both-browser-workflows).
+Use Git and Docker with Linux containers and Compose v2 or v5. The [verified Windows setup](#infrastructure-verification) used Docker Desktop **4.102.0**, Engine **29.10.1** and Compose **v5.8.1**. The stack runs ASP.NET Core 10.0.15, Next.js 16.5.3, React 19.3.1, PostgreSQL 18.7 and Mailpit 1.35.1. Only host checks need the .NET SDK 10.0.404 and Node.js 24.13.0.
 
-### Prerequisites
+**Existing installation?** Startup applies migrations. Follow the [backup, restore and reconciliation procedure](./docs/Database-upgrade.md#upgrading-an-existing-database) before upgrading. For a fresh checkout, start below.
 
-Use Docker with Linux containers and Docker Compose v2 or v5. Verified on Windows with Docker Desktop **4.102.0**, Docker Engine **29.10.1** and Compose **v5.8.1**. Host Node.js and .NET are only needed for checks outside Docker.
+<a name="prerequisites"></a><a name="clone-and-configure"></a><a name="step-1"></a>
 
-### Clone and configure
+### Step 1. Clone the repository
 
-#### Step 1
-
-```powershell
+```sh
 git clone https://github.com/aspyring/leave.git
 cd leave
-Copy-Item .env.example .env
 ```
-#### Step 2
-Set a local-only `POSTGRES_PASSWORD` in the ignored `.env` before first startup. On macOS or Linux, use `cp .env.example .env` to copy it.
 
-#### Step 3
-Generate `JWT_SIGNING_KEY` in that same ignored file. In PowerShell:
+<a name="step-2"></a><a name="step-3"></a>
+
+### Step 2. Configure the environment
+
+Copy the example with `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on macOS/Linux. Set a new local `POSTGRES_PASSWORD` in the ignored `.env` file. Generate the signing key in PowerShell:
 
 ```powershell
 $keyBytes = New-Object byte[] 32
@@ -123,8 +116,7 @@ try { $keyGenerator.GetBytes($keyBytes) } finally { $keyGenerator.Dispose() }
 [Convert]::ToBase64String($keyBytes)
 ```
 
-#### Step 3?
-On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored file; do not share it. For a host-run API set `Authentication__SigningKey` instead.
+On macOS/Linux, run `openssl rand -base64 32`. Set `JWT_SIGNING_KEY` to the output in `.env`. Keep both secrets private. For a host-run API use `Authentication__SigningKey` instead.
 
 | Variable | Purpose |
 |---|---|
@@ -139,9 +131,9 @@ On macOS/Linux use `openssl rand -base64 32`. Copy the output into the ignored f
 
 Use `localhost` and the same scheme for the frontend and API URLs; do not mix `localhost` and `127.0.0.1`. These HTTP defaults are for local use only. PostgreSQL initialises its database/user/password on an empty volume; editing those variables later does not update an existing database.
 
-### Build and start
-#### Step 5
-For an existing installation, read the [upgrade procedure](#upgrading-an-existing-database) **before** starting the new version.
+<a name="build-and-start"></a>
+
+### Step 3. Build and start
 
 ```powershell
 docker compose config --quiet
@@ -156,50 +148,11 @@ docker compose ps
 | PostgreSQL | Compose service `db`, no published host port. Inspect with `docker compose exec db psql -U leave -d leave` using the default database/user. |
 | Mailpit | [Open the local inbox](http://127.0.0.1:8025) using `127.0.0.1:8025`, not the application hostname. |
 
+<a name="seeded-test-users"></a>
 
+### Step 4. Sign in
 
-To avoid serving requests against an incomplete database, the API applies EF Core migrations and seeds missing reference data and enabled demo accounts before accepting requests. 
-
-### Leave request outcome (decision) emails in Mailpit
-
-[Mailpit](https://mailpit.axllent.org/docs/) is a shared, local email viewer for dummy data. **It does not deliver to real employee inboxes.** Anyone who can open it can read both employees’ messages, including rejection reasons. Keep the application on `localhost` and the inbox on `127.0.0.1:8025`: the host-only authentication cookie covers `/api`, which Mailpit also uses, and ports do not isolate cookies ([K3.8](#k3-8)).
-
-1. Follow [both browser workflows](#try-both-browser-workflows) with separate employee and manager profiles. Submit two requests on available dates. Approve one and reject the other with a synthetic explanation.
-2. Open [Mailpit](http://127.0.0.1:8025) and match the request numbers and recipients. Compare **HTML**, **Text** and **Raw**. Only the rejection should have an explanation. No message is sent on submission or cancellation.
-3. Open **View my leave requests** in the employee profile. Sign in if prompted and compare **My requests** and the relevant year's balance with the email. The link carries no credentials and grants no access of its own.
-
-If the inbox cannot start, `docker compose up -d --build db backend frontend` still starts the core services. Restore capture with `docker compose up -d mailpit`. An absent email is **not** a reason to repeat a decision: check the saved outcome first. The API logs acceptance or a warning with the request reference and trace ID, not message data. See [failure behaviour](#decision-email-verification).
-
-### Upgrading an existing database
-
-Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume.
-
-1. Confirm the intended Compose project and database service with `docker compose ps`. Stop the old frontend, backend and any other writers. Leave only PostgreSQL running. Older writers can reserve the wrong duration.
-2. Make a private backup outside the repository. Use the actual configured database and role; the commands below use the documented defaults. Stop on any command failure. Use a new path each time. The archive contains credentials in hashed form and private leave records, so do not commit it or post its contents.
-
-```powershell
-docker compose stop frontend backend
-$archive = "leave-before-holidays-$([guid]::NewGuid()).dump"
-docker compose exec -T db pg_dump -U leave -d leave -Fc -f "/tmp/$archive"
-docker compose exec -T db pg_restore --list "/tmp/$archive"
-docker compose cp "db:/tmp/$archive" "$HOME/$archive"
-Get-FileHash -LiteralPath "$HOME/$archive" -Algorithm SHA256
-```
-
-3. Verify the copied archive by restoring it into a **separate, empty, disposable PostgreSQL 18 database**. Copy the file into that test container and run `pg_restore --exit-on-error --no-owner --no-acl -U <test-role> -d <empty-test-database> /tmp/<archive>` there. Compare the user and request counts and ordered records with the source, including balances and calendar rows if those tables already exist. A readable archive listing alone does not establish that the backup can be restored. Keep the verified private copy.
-4. Run this [read-only reconciliation report](./docs/balance-preflight.sql) against the intended database. It works before and after the balance table exists. Save the output privately, along with counts and an ordered comparison of the historical requests, including durations, timestamps, versions and decisions. Capture existing balance rows as well.
-
-```powershell
-Get-Content -Raw ./docs/balance-preflight.sql | docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U leave -d leave
-```
-
-5. Check the database name and role. **Stop** if the first report lists any conflicting requests, the second reports `STOP`, or any query fails. Investigate before asking for an explicit resolution under [D50](#d50), [D51](#d51) and [D52](#d52). Missing rows are expected on the first upgrade. The report calculates what should be available; it never changes data.
-6. With approval and a clean preflight, run `docker compose up -d --build --wait` using the same volume. Check the [health endpoints](#build-and-start) and backend logs. If needed, the earlier balance migration runs first. The [holiday migration](./backend/Data/Migrations/20261220231420_AddPublicHolidays.cs) adds only the calendar table and its constraints. The repeatable seed adds missing dates, but a different name or unexpected date stops startup for review. The initialiser checks each employee in a separate transaction before this instance serves requests. A later failure can leave the migration and earlier employees' valid rows committed. Resolve the conflict rather than dropping the table or restarting an old writer. A subsequent startup rechecks those rows without deducting again.
-7. Repeat the report. Expect no conflicting requests and only `consistent` allocations. Confirm that the original users, requests and existing balances are unchanged. Compare the ordered dates and names with the [reviewed calendar](#mauritius-public-holidays) using `SELECT holiday_date, name FROM public_holidays ORDER BY holiday_date;`. Verify both years as each employee and repeat after a restart. If verification fails, stop writers and retain the source volume and backup. Investigate on a separate restored copy before authorising any repair or recovery. Do not overwrite the original database as a shortcut.
-
-### Seeded test users
-
-For local testing, Compose defaults to the public password `LeaveDemo-Local-2026!` for these  local accounts. The database stores only ASP.NET Core Identity password hashes.
+For local testing, Compose defaults to the public password `LeaveDemo-Local-2026!` for these accounts unless you override it before seeding.
 
 | Role | Email |
 |---|---|
@@ -207,206 +160,28 @@ For local testing, Compose defaults to the public password `LeaveDemo-Local-2026
 | Employee 2 | `employee2@example.test` |
 | Manager | `manager@example.test` |
 
-The seed also adds the `Annual` and `Sick` leave types and the [holiday calendar](#mauritius-public-holidays). It does not create requests. Run `docker compose restart backend` to rerun the seed without resetting data. Existing users and leave types are matched by email and type code; no rows are overwritten. To apply a changed environment value, recreate the backend with `docker compose up -d backend`; a new password only applies to accounts created after the change.
+Open [sign-in](http://localhost:3000/login). A fresh database has no requests. Use separate browser profiles for the two roles or sign out before switching accounts. Tabs in one profile share a session.
 
-Open `/login` in a fresh browser profile. Sign in, refresh and check the name, email and role. Try the other role’s URL (`/employee` or `/manager`); expect your own home instead. **Sign out** before switching accounts. A guest opening either URL should return to sign-in. The former health button is replaced by sign-in; use the API health links above for diagnostics.
+<a name="step-5"></a><a name="try-the-employee-interface"></a><a name="try-both-browser-workflows"></a>
 
-### Try the employee interface
+### Step 5. Try approval and rejection
 
-1. Sign in as Employee 1. In **My requests**, check the balances for the selected year, select **New request**, choose Annual or Sick and select **Full day**. Choose the start and end in the calendar, or choose **Use this day** for one date. Select an inclusive range with at least one working day, starting today or later in Mauritius, within 2026 or 2027. The start date selects the form's balance year. Changing the dashboard year does not filter the request history.
-2. Select **Submit request**. Check the success message and the new Pending row. Open it to see the saved duration and submission time. If the outcome is uncertain, refresh **My requests** before considering another submission.
-3. To test cancellation, open a different Pending request. Select **Cancel request**, then **Keep request** or press Escape. Reopen the dialog and select **Confirm cancellation**.
-4. Refresh the list and check that the status is Cancelled. Check that the request has left the manager queue, then submit the same dates again as the owner.
-5. Sign out and follow the [manager steps](#try-both-browser-workflows). **Refresh** rereads the current view; decisions are not pushed live.
+1. **Submit.** As Employee 1, select **New request**, Annual or Sick and **Full day**. Choose an available working date in 2026 or 2027, no earlier than today in Mauritius. Select **Use this day**, then **Submit request**. Note the Pending request number and balance.
+2. **Approve.** As Manager, open that number in **Pending requests**, select **Approve** and **Confirm approval**. Check **Decision history**. Sign back in as Employee 1 and check the Approved status, manager ID and decision time. The balance should not fall again.
+3. **Reject.** Submit another request as Employee 2. As Manager, select **Reject**, check that spaces alone are refused, then confirm with a synthetic reason. Verify the reason in **Decision history** and in Employee 2’s **My requests**. The reserved days should be available again.
+4. **Optional cancellation.** As the owner, open a new Pending request, choose **Cancel request** and confirm. Refresh both dashboards: the owner should see Cancelled and the manager should no longer see it in the queue.
 
-### Try both browser workflows
+<a name="decision-emails-in-mailpit"></a><a name="leave-request-outcome-decision-emails-in-mailpit"></a>
 
-1. **Approval:** Submit as Employee 1 using the steps above. Note the dates and request number, confirm Pending, then sign out. Sign in as Manager. In **Pending requests**, open the matching employee and request, check the dates and saved working days, and select **Approve**. Press Escape to verify dismissal, then reopen and select **Confirm approval**.
-2. Open **Decision history**, select **Approved** and open the request. Check the saved Approved outcome, manager ID and Mauritius decision time and that the row leaves the queue. Sign out, sign back in as Employee 1 and open the request. Expect **Approved**, the manager ID and decision time in Mauritius, with no rejection reason.
-3. **Rejection:** Sign out and submit different dates as Employee 2. Check Pending, sign out, then sign in as Manager and open that request. Select **Reject**, try **Confirm rejection** with only spaces and check the inline error. Enter a reason suitable for the employee, then confirm. Open **Decision history**, filter by **Rejected** and open the request. Verify the saved Rejected outcome, reason, manager ID, Mauritius time and queue removal. Sign out and sign back in as Employee 2. Open the row and check **Rejected**, the reason, manager ID and time.
-4. **Optional stale review:** In two independent browser profiles, open the same new Pending request as Manager. Decide in one, then confirm in the other. Expect a conflict and a fresh queue, not a second decision. If a write cannot be confirmed, check the refreshed queue and reopen the request if still Pending. Absence is not proof of which decision won.
+### Step 6. Check Mailpit
 
-Keep both origins on `localhost`, not a mix of `localhost` and `127.0.0.1`. If session verification fails, check the API health, allowed origin and browser cookie settings, then **Retry**. If sign-out is unconfirmed, do not assume the session is closed; retry or reload to check it.
+Open [Mailpit](http://127.0.0.1:8025) and match both messages to their request numbers and recipients. Compare the HTML, text and raw versions. Only the rejection should include a reason. **View my leave requests** requires the owner’s session. Submission and cancellation send nothing.
 
-### Authentication API
+Use dummy data only. The inbox is shared and local, not external delivery. Keep it on `127.0.0.1`, not `localhost`: ports do not isolate the application cookie ([K3.8](#k3-8)).
 
-The examples use the default local ports. The API checks authentication (who the caller is) separately from authorisation (what the caller may do).
+<a name="tests"></a>
 
-| Endpoint | Access and result |
-|---|---|
-| `POST /api/auth/login` | Guests submit `email` and `password` as JavaScript Object Notation (JSON). CSRF checks still apply. Success returns public account details and sets the cookie. Invalid credentials produce a generic 401. |
-| `GET /api/auth/me` | The API uses the verified account ID to read `id`, `displayName`, `email` and `role` from the database. It returns 401 if the session is missing or invalid, the account no longer exists or its role has changed. |
-| `POST /api/auth/logout` | Authenticated and CSRF-protected. Deletes the matching cookie and returns 204. An expired session returns 401; the frontend clears its local state on 401, and does not treat a 403 or network failure as confirmed logout. |
-
-**Access and identity.** The API protects endpoints by default. Login and the two health checks are public. Neither role inherits the other's permissions. The API uses signed claims rather than a role or account ID supplied by the client.
-
-The API normalises the email address but preserves spaces in the password. It verifies the stored hash with `PasswordHasher` and upgrades supported older hashes after successful verification. Errors use ProblemDetails with a trace ID. Logs record outcomes rather than credentials or request bodies.
-
-**Session lifetime.** The API signs the JWT using HS256 (a shared-key signature) and sends it only in the host-only `leave_auth` cookie. The cookie uses HttpOnly, SameSite=Lax and Path=/api. The API rejects the token at its 60-minute expiry (`exp`) without a grace period. It does not accept a bearer token in a header. Responses use `Cache-Control: no-store` to prevent caching.
-
-**Request checks, in order.** The browser calls the API directly with `credentials: "include"`. A trusted preflight does not require authentication. For unsafe methods (those that can change state), the API checks:
-
-1. Does the request contain the exact configured `Origin` and `X-CSRF-Protection: 1`? A missing or invalid value returns 403.
-2. If the endpoint is protected, is the session valid? Missing authentication returns 401.
-3. Does the role permit the action? An insufficient role returns 403.
-
-Add new methods explicitly to the CORS allowlist as endpoints are introduced. Keep the unsafe-method check in place.
-
-**Direct API check (PowerShell at default ports):** Use a disposable in-memory cookie jar. The example ends by signing out. For the leave checks below, pause after the current-user request or sign in again. Substitute the configured frontend origin and the local demo password if overridden.
-
-```powershell
-$api = 'http://localhost:8080'
-$headers = @{ Origin = 'http://localhost:3000'; 'X-CSRF-Protection' = '1' }
-$credentials = @{ email = 'employee1@example.test'; password = 'LeaveDemo-Local-2026!' } | ConvertTo-Json
-Invoke-RestMethod "$api/api/auth/login" -Method Post -ContentType 'application/json' -Headers $headers -Body $credentials -SessionVariable leaveSession
-Invoke-RestMethod "$api/api/auth/me" -WebSession $leaveSession
-Invoke-WebRequest "$api/api/auth/logout" -Method Post -Headers $headers -WebSession $leaveSession -UseBasicParsing | Select-Object StatusCode
-```
-
-Repeat with the manager and confirm `/api/auth/me` returns 401 after logout. Omit either CSRF header on an unsafe request and expect 403. Do not print cookie values or dump the jar as QA evidence.
-
-### Mauritius public holidays
-
-**Calendar checked on 21 December 2026.** The [reviewed seed](./backend/Data/PublicHolidaySeed.cs) covers 15 distinct dates in 2026 and 16 in 2027, including weekends. Each year has ten weekday exclusions on the published dates. The candidate independently checked the amended 2026 list, the 2027 list and the additional-day communiqué. The agent rechecked the [Prime Minister’s Office publications](https://pmo.govmu.org/SitePages/ViewCommunique.aspx) against the database before handover.
-
-- [General Notice 611 of 2026](https://pmo.govmu.org/Communique/GN_No._611-Amendment_to_Public_Holidays_2026.pdf), dated 25 May and posted on 3 June 2026, supersedes the original date for Ganesh Chaturthi. Use Tuesday 15 September, **not** 16 September.
-- [Government Gazette 59, 13 August 2026, Act 13, section 46 and Eighth Schedule](https://mauritiusassembly.govmu.org/mauritiusassembly/wp-content/uploads/2026/08/Act1326.pdf) amended the Sunday rule. The [2 October 2026 communiqué](https://pmo.govmu.org/Communique/Communiqu%C3%A9_PMO_Public%20Holiday.pdf) adds Monday 9 November following Divali. Do not apply this retrospectively to February or generate substitutes for Saturdays.
-- [General Notice 1088 of 2026](https://pmo.govmu.org/Communique/Public_Holidays_2027.pdf), dated 31 August and posted on 2 October 2026, includes Monday 6 September 2027 following Ganesh Chaturthi. The two Monday descriptions below are explanatory labels, not additional festival names. The notices use different spellings for Ugaadi and Ougadi.
-- Both notices qualify Eid-Ul-Fitr by moon visibility. [Local reporting on 19 March 2026](https://defimedia.info/eid-ul-fitr-celebree-ce-samedi-21-mars-maurice) corroborates 21 March 2026. No separate final government sighting notice was located. **10 March 2027 remains provisional** ([D53](#d53)); the API sends the qualifier separately. The older 2026 portal link returned 404. The amended notice was available. The posted dates above are PMO publication records, not inferred Gazette issue dates. No further applicable change was found in the sources checked; this does not rule out later announcements.
-
-| Mauritius date | Day | Observance or explanatory label |
-|---|---|---|
-| 2026-01-01 | Thursday | New Year |
-| 2026-01-02 | Friday | New Year |
-| 2026-02-01 | Sunday | Abolition of Slavery; Thaipoosam Cavadee |
-| 2026-02-15 | Sunday | Maha Shivaratree |
-| 2026-02-17 | Tuesday | Chinese Spring Festival |
-| 2026-03-12 | Thursday | Independence Day and Republic Day |
-| 2026-03-19 | Thursday | Ugaadi |
-| 2026-03-21 | Saturday | Eid-Ul-Fitr |
-| 2026-05-01 | Friday | Labour Day |
-| 2026-08-15 | Saturday | Assumption of the Blessed Virgin Mary |
-| 2026-09-15 | Tuesday | Ganesh Chaturthi |
-| 2026-11-02 | Monday | Arrival of Indentured Labourers |
-| 2026-11-08 | Sunday | Divali |
-| 2026-11-09 | Monday | Public holiday following Divali (display label) |
-| 2026-12-25 | Friday | Christmas |
-| 2027-01-01 | Friday | New Year |
-| 2027-01-02 | Saturday | New Year |
-| 2027-01-22 | Friday | Thaipoosam Cavadee |
-| 2027-02-01 | Monday | Abolition of Slavery |
-| 2027-02-06 | Saturday | Chinese Spring Festival |
-| 2027-03-06 | Saturday | Maha Shivaratree |
-| 2027-03-10 | Wednesday | Eid-Ul-Fitr (provisional) |
-| 2027-03-12 | Friday | Independence Day and Republic Day |
-| 2027-04-07 | Wednesday | Ougadi |
-| 2027-05-01 | Saturday | Labour Day |
-| 2027-09-05 | Sunday | Ganesh Chaturthi |
-| 2027-09-06 | Monday | Public holiday following Ganesh Chaturthi (display label) |
-| 2027-10-29 | Friday | Divali |
-| 2027-11-01 | Monday | All Saints Day |
-| 2027-11-02 | Tuesday | Arrival of Indentured Labourers |
-| 2027-12-25 | Saturday | Christmas |
-
-**How a deduction works.** Under the employee lock, the [request service](./backend/Leave/LeaveRequestService.cs) reads all 31 rows once, checks the count and every date/name pair against the reviewed seed, then supplies the selected year to the [pure calculator](./backend/Leave/LeaveCalculator.cs). The date key prevents duplicates. This small, fixed read detects missing dates even outside the requested range. A mismatch anywhere blocks both calendar reads and new submissions with a safe 500 rather than a false estimate or reservation. It does not prevent a refund based on saved data. The API never uses the seed as a fallback for a failed query.
-
-The calculator counts inclusive weekdays and subtracts only distinct weekday holidays within the range. A Sunday holiday is already excluded; a separately published Monday is excluded in its own right. Calendar overlap still includes both dates ([D41](#d41)). For example, 11–12 and 12–15 March 2027 each cost one working day but cannot both be active for one employee. The [form](./frontend/src/components/leave-form.tsx) uses the same database calendar and compares ISO dates without converting them to the device’s local time. 
-
-### Employee requests API
-
-[Issue #9](https://github.com/aspyring/leave/issues/9) uses the existing Employee policy and API-owned cookie. The employee ID comes from the validated JWT subject, never from request data.
-
-| Endpoint | Success |
-|---|---|
-| `POST /api/employee/requests` | 201 with the saved request and a detail `Location` header |
-| `GET /api/employee/requests` | 200 with only the signed-in employee's requests, newest first (ID breaks timestamp ties); `[]` if empty |
-| `POST /api/employee/requests/{id}/cancel` | `{"reviewedVersion":1}` → 200 with the committed Cancelled request; use the version shown in the opened detail |
-| `GET /api/employee/requests/{id}` | 200 for an owned request; the same 404 for a missing or foreign-owned ID |
-| `GET /api/employee/balances?year=2027` | 200 with Annual and Sick allocations for the signed-in employee only, in that order. |
-| `GET /api/employee/public-holidays?year=2027` | 200 with the [verified calendar](#mauritius-public-holidays) in ascending date order. Each item contains a date-only string, a name and a Boolean qualifier, for example `{"date":"2027-03-10","name":"Eid-Ul-Fitr","provisional":true}`. |
-
-**Balance response.** For example, after reserving five Annual days:
-
-```json
-[
-  {"leaveTypeCode":"Annual","calendarYear":2027,"allocatedDays":22,"remainingDays":17},
-  {"leaveTypeCode":"Sick","calendarYear":2027,"allocatedDays":15,"remainingDays":15}
-]
-```
-
-The server takes identity from the authenticated session, not an employee parameter. Missing, malformed or unsupported years return 400. An unauthenticated caller receives 401 and a manager receives 403. A read never creates an allocation. If a supported row is missing or inconsistent, the API returns a safe error rather than inventing a figure. The interface can retry the balance lookup without hiding request history.
-
-
-Creation accepts `leaveTypeCode` (`Annual` or `Sick`), `startDate` and `endDate` (ISO `yyyy-MM-dd`), and an optional `dayPart`. Omitting it preserves `FullDay` for older clients. The only other values are `Morning` and `Afternoon`. Explicit nulls, numbers and unknown names return 400. For example:
-
-```json
-{"leaveTypeCode":"Annual","startDate":"2027-03-11","endDate":"2027-03-11","dayPart":"Morning"}
-```
-
-
-Leave request responses contain the request ID, type code, dates, day part, persisted duration/status, timestamps, version and any saved decision fields (`decidedById`, `decidedAt`, `rejectionReason`); they omit the employee ID and credentials.
-
-**Cancellation ([#15](https://github.com/aspyring/leave/issues/15)).** Send only a positive integer `reviewedVersion`. Missing, malformed or extra fields return 400. The same cookie, CSRF, role and no-store rules apply. Missing and foreign IDs both return 404. A terminal state or changed version returns 409. [R19](#r19) and [D22](#d22) explicitly require a reviewed version for manager decisions; this endpoint uses the same precondition so confirmation cannot silently target changed Pending details. Never retry with a newer version automatically.
-
-**Why cancellation waits.** The service locks the employee row identified by the JWT and checks the current role. Only after waiting does it load the request by owner and ID for EF Core to track. This separate query uses PostgreSQL's Read Committed isolation level: it sees changes committed before the query began.
-
-Cancellation retains the original row and creation time. It increments the version once, updates `updatedAt` in UTC and leaves the manager, decision time and reason null. One database context saves and commits the change before reporting success. An early return ends the transaction without committing. A failed or suppressed update is not a 409 unless the state actually changed. Cancellation of a Pending request restores its stored duration in the same transaction ([R7](#r7)).
-
-**Why submission uses the same lock.** Two simultaneous submissions could otherwise both see the dates as free. The API runs a parameterised `FOR UPDATE` on the employee's user row in a Read Committed transaction. A separate query after the lock sees the previous writer's committed changes. The API checks the account role, dates, periods, overlaps and available leave inside the transaction and returns 201 only after commit.
-
-Pending and Approved requests block overlapping calendar dates across leave types, even a shared weekend date (409). Only opposite halves on one date are compatible ([D41](#d41)). Rejected and Cancelled requests do not. This change introduced neither schema changes nor automatic transaction retries.
-
-The API retains `Cache-Control: no-store` and ProblemDetails. Unsafe requests require the configured Origin and `X-CSRF-Protection: 1` before role checks (invalid CSRF: 403; valid CSRF but missing session: 401; manager: 403). Database failures are not overlap conflicts. Use a distinct cookie jar per signed-in role.
-
-**Manual API and database check:** Use a separate Compose project and volume for verification. Copy the example environment configuration with fresh local secrets and override frontend/backend port lists to unused loopback ports; set `FRONTEND_ORIGIN`, `NEXT_PUBLIC_API_BASE_URL` and the client URLs to match. Do not publish PostgreSQL. After the sign-in commands above for Employee 1, submit a future Friday–Monday in the same year (replace example dates if in the past):
-
-```powershell
-$requests = "$api/api/employee/requests"
-$body = @{ leaveTypeCode = 'Annual'; startDate = '2027-02-05'; endDate = '2027-02-08' } | ConvertTo-Json
-$created = Invoke-RestMethod $requests -Method Post -ContentType 'application/json' -Headers $headers -Body $body -WebSession $leaveSession
-Invoke-RestMethod "$requests/$($created.id)" -WebSession $leaveSession
-Invoke-RestMethod $requests -WebSession $leaveSession
-```
-
-Confirm two days, Pending and version 1. Repeat list/detail as Employee 2; confirm no foreign rows and 404 on the copied ID. Try manager POST, missing/incorrect dates, an active overlap and missing CSRF. Inspect the rows with `docker compose exec db psql` using the same isolated project/config and its configured database user/name. Compare owner, dates, duration, status and version before and after `docker compose down` / `up -d` without deleting volumes. Sign in again and compare the saved detail. Do not save cookies, JWTs or login inputs as evidence.
-
-### Manager requests API
-
-[Issue #10](https://github.com/aspyring/leave/issues/10) implements the shared queue for **any** manager ([D3](#d3), [R1](#r1), [UC-08](#uc-08), [UC-09](#uc-09), [UC-10](#uc-10)). Use a separate manager cookie jar. As for submissions, POST requires the exact configured `Origin` and `X-CSRF-Protection: 1` before authentication. Invalid CSRF → 403; missing/expired session → 401; Employee → 403. Responses are no-store.
-
-| Endpoint | Input and result |
-|---|---|
-| `GET /api/manager/requests/pending` | 200, all Pending requests, oldest creation first then lowest ID; `[]` if empty |
-| `GET /api/manager/requests/history` | 200 with all Approved and Rejected requests across managers, newest decision first, then highest request ID. An empty history returns `[]`. |
-| `GET /api/manager/requests/{id}` | 200 for a Pending request; 404 if absent or terminal. This is not a history endpoint. |
-| `POST /api/manager/requests/{id}/approve` | `{"reviewedVersion":1}` → 200 with committed Approved outcome |
-| `POST /api/manager/requests/{id}/reject` | `{"reviewedVersion":1,"reason":"Coverage unavailable"}` → 200 with committed Rejected outcome |
-
-Pending reads include request ID, employee ID and display name, type code, dates, day part, duration, status, creation/update times and version.
-
-For [#47](https://github.com/aspyring/leave/issues/47), each history entry contains `employeeId`, `employeeDisplayName`, `managerDisplayName` and a nested `request` in the existing decision response format. Names reflect current accounts; the saved manager ID, decision time, reason, period and duration come from the request. Pending and Cancelled rows never appear. Opening details uses that snapshot, not the Pending-only detail route.
-
-Submit the **version actually reviewed**, not a hard-coded 1. Missing, non-integer or non-positive versions, unknown properties, and rejection reasons that are missing, blank or contain a null character (NUL) return 400. The API trims the reason. Approval accepts no reason.
-
-A missing request returns 404 on decision; a stale version or terminal state returns 409. Reload the queue and review the current details before any new decision. Do not automatically retry after a conflict or uncertain failure.
-
-**How a decision is saved.** The service first retrieves only the owner's ID. It locks that employee's row as for submission, rechecks the signed-in manager's role and only then loads the request for tracking. It checks the owner, Pending status and reviewed version. EF Core uses the original version as a concurrency token: the update must still match that version.
-
-The service saves once, using one database context and one Read Committed transaction. It reports success only after commit. Early exits dispose of the transaction. A timeout or unrelated write failure returns a safe 500 rather than a misleading stale-decision error.
-
-The result uses the employee request response shape. Every decision stores the manager ID from the validated subject, the same UTC instant for `decidedAt` and `updatedAt`, the reason only for rejection, and version + 1. The owner's existing list/detail reads return the saved outcome. [#16](https://github.com/aspyring/leave/issues/16) originally showed a temporary receipt. The manager now sees a short notification and can reopen the outcome in [Decision history](#manager-history-verification). See [both roles](#issue-16-decision-metadata-verification). [R14](#r14), [D39](#d39) and the existing database checks require persistence **with** the decision, not in a later write.
-
-**Manual check:** Use the isolated setup above with distinct sessions. Submit as each employee, inspect both queue details as manager, then send the two different actions using the corresponding versions. Try a blank reason, a stale version, an employee decision and a repeat decision. Compare the saved fields in PostgreSQL with each owner's list/detail after fresh sign-in and again after a non-destructive restart. See [#10 evidence](#issue-10-manager-endpoint-verification).
-
-### Stop and reset
-
-```powershell
-docker compose down       # stops containers, keeps data
-```
-
-The PostgreSQL 18 named volume mounts at `/var/lib/postgresql`, which contains its version-specific data directory. Use ordinary `down` to preserve it. The `-v` option deletes both application and captured email data and must not be used for an upgrade.
-
-### Tests
+### Step 7. Run the tests
 
 The [final regression](#q20-build) records the locked Release checks and counts. Use only the [isolated fixture](#q20-journeys) for the mutating browser run. The [load exercise](#q20-performance) requires a different empty stack.
 
@@ -425,6 +200,7 @@ node --test *.test.mjs
 npm run lint -- --max-warnings 0
 npm run build
 npm run typecheck
+cd ..
 ```
 
 With Docker running in Linux-container mode, run the [D33](#d33) PostgreSQL-backed suite from the repository root. It starts its own disposable database; the Compose stack does not need to run. The [SMTP test](./backend.tests/MailpitIntegrationTests.cs) also starts a disposable Mailpit container with temporary loopback ports for the host test process. It never uses the development inbox.
@@ -434,7 +210,30 @@ dotnet restore backend.tests/Leave.Api.Tests.csproj --locked-mode
 dotnet test backend.tests/Leave.Api.Tests.csproj --no-restore -c Release
 ```
 
-See [#8](#issue-8-authentication-verification), [#9](#issue-9-employee-request-verification) and [#10 evidence](#issue-10-manager-endpoint-verification) for coverage and remaining manual QA.
+<a name="stop-and-reset"></a>
+
+### Step 8. Stop and restart
+
+```sh
+docker compose down
+docker compose up -d --wait --wait-timeout 120
+```
+
+Use the same Compose project and volumes to keep requests and messages. To restart running services without recreating them, use `docker compose restart`.
+
+**Destructive reset — disposable data only.** Confirm the project with `docker compose ps`. Only if you intend to delete its database and captured emails, run `docker compose down -v` and repeat step 3. Never use this for a restart or an upgrade.
+
+### Troubleshooting
+
+- **Startup fails.** Check free ports, `docker compose ps`, the health URLs above and `docker compose logs backend`. Changing database credentials in `.env` does not update an existing volume. Rerunning the seed with `docker compose restart backend` does not overwrite existing passwords.
+- **Sign-in fails.** Check the exact origin, cookie settings and API health. Use `localhost` for both application URLs. Rebuild after changing the browser API URL. If sign-out is uncertain, reload to verify the session.
+- **A decision appears to be missing.** Refresh the queue and check history before retrying. A stale review requires reopening the current request. A missing email does not mean a decision failed. Start the core services with `docker compose up -d --build db backend frontend` and restore capture with `docker compose up -d mailpit`.
+
+### Supporting references
+
+<a name="authentication-api"></a><a name="employee-requests-api"></a><a name="manager-requests-api"></a><a name="mauritius-public-holidays"></a><a name="upgrading-an-existing-database"></a>
+
+[API contracts and direct checks](./docs/API.md#authentication-api) · [Database upgrades](./docs/Database-upgrade.md#upgrading-an-existing-database) · [Holiday dates and official sources](./docs/Public-holidays.md#mauritius-public-holidays) · [Clean-checkout results](#clean-checkout-verification)
 
 ### Infrastructure verification
 
@@ -513,7 +312,7 @@ These are the assumptions I made where the brief left room for interpretation. T
 |---|---|---|
 | <a name="a1"></a>A1 | The employees are assumed to qualify for 22 Annual and 15 Sick days per calendar year. These amounts are assessment defaults, not a full statutory entitlement calculation. | Eligibility, part-time calculations, accrual and accumulation could change actual entitlement. |
 | <a name="a2"></a>A2 | Managers share one review queue: any manager can see and decide any pending request. | If managers were scoped to teams, the data model would need a manager-to-employee link and the API an extra check. |
-| <a name="a3"></a>A3 | Mauritian public holidays are stored as a seeded list of dates for the years the exercise covers (2026 and 2027; [official sources and dates](#mauritius-public-holidays)). | Incorrect or incomplete seed dates would produce inaccurate day counts; unsupported years are rejected. |
+| <a name="a3"></a>A3 | Mauritian public holidays are stored as a seeded list of dates for the years the exercise covers (2026 and 2027; [official sources and dates](./docs/Public-holidays.md#mauritius-public-holidays)). | Incorrect or incomplete seed dates would produce inaccurate day counts; unsupported years are rejected. |
 | <a name="a4"></a>A4 | Three users are seeded: 2 employees and 1 manager, the minimum the brief requires. | The any-manager rule cannot be shown with a second manager; add a seeded user if needed. |
 
 **Source for [A1](#a1).** The check on 17 December 2026 used only secondary summaries. On 19 December the agent checked pages 33–34 of the Ministry of Labour's [Workers’ Rights Act 2019, consolidated as at 9 August 2025](https://labour.govmu.org/Documents/Legislations/THE%20WORKERS%20RIGHTS%20Act%202019/A%20Consolidated%20Version%20of%20the%20Workers%27%20Rights%20Act%202019%20as%20at%209%20August%202025.pdf). The [official legislation portal](https://lawsofmauritius.govmu.org/portal/viewlegislationdocument/web/?docnumber=QWN0IDIwIG9mIDIwMTk%3D&doctitle=&doctype=act) was also consulted. For qualifying workers other than part-time workers, sections 45(1) and 46(1)(a) provide 20 working days of annual leave and 15 working days of sick leave on full pay respectively, after twelve consecutive months with the same employer, for subsequent qualifying twelve-month periods. Section 45(2) provides two additional days. Grouping those with Annual leave is an assessment choice.
@@ -721,7 +520,7 @@ These are a reusable task template, not the status of a particular issue. The as
 | 2026-12-17 | Confirmed ER design choices [D37](#d37)–[D41](#d41); drafted the [class diagram](#133-class-diagram). | Resolve schema choices and translate the approved ER model into backend responsibilities before implementation. Class design was pending review at this point. |
 | 2026-12-18 | Confirmed class design choices [D42](#d42)–[D45](#d45); drafted the [data flow diagram](#134-data-flow-diagram). | Fix backend responsibility boundaries and review authentication transport before implementation. Data flow diagram (DFD) transport choices remained proposed at this point. |
 | 2026-12-18 | Confirmed direct browser-to-API transport, API-owned JWT cookie, CSRF checks and loopback port exposure ([D46](#d46)–[D49](#d49)); concluded system design. | Preserve separate frontend and backend without a forwarding layer; keep PostgreSQL private and make direct API QA reproducible. |
-| 2026-12-18 | Clarified [#10](#manager-requests-api) and [#16](https://github.com/aspyring/leave/issues/16) delivery order without changing [D1](#d1)–[D49](#d49). | Persist mandatory decision fields now; verify the deciding manager and time on the outcome view separately. Pending detail does not introduce [FR-10](#fr-10) history. |
+| 2026-12-18 | Clarified [#10](./docs/API.md#manager-requests-api) and [#16](https://github.com/aspyring/leave/issues/16) delivery order without changing [D1](#d1)–[D49](#d49). | Persist mandatory decision fields now; verify the deciding manager and time on the outcome view separately. Pending detail does not introduce [FR-10](#fr-10) history. |
 | 2026-12-19 | The candidate approved [#17](https://github.com/aspyring/leave/issues/17) with fixed years and explicit reconciliation rules ([D50](#d50), [D51](#d51), [D52](#d52)). | Initialisation and all request writers changed together so that no newly initialised balance could be bypassed by an old workflow. |
 | 2026-12-21 | The candidate checked the notices and approved [#43](https://github.com/aspyring/leave/issues/43), including [D53](#d53)–[D56](#d56). | The [implementation and checks](#public-holiday-verification) keep historical charges separate from new calculations. |
 | 2026-12-21 | The candidate approved [#39](https://github.com/aspyring/leave/issues/39) after [#43](https://github.com/aspyring/leave/issues/43), ahead of editing. | [Half days](#half-day-verification) reuse existing periods, balances and calendar checks. Editing remains separate under [FR-11](#fr-11). |
@@ -773,7 +572,7 @@ These requirements define the planned scope, not completed functionality. The as
 #### Scope boundaries and open decisions
 
 - Employee-specific manager leave history remains a [future idea](#idea-02). [Decision email](#fr-13) is local capture only. General manager decision history implements [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
-- The [assessment allocations](#a1) have a dated statutory reference. The [calendar](#mauritius-public-holidays) records dated notices and the outstanding moon-sighting qualification ([A3](#a3)).
+- The [assessment allocations](#a1) have a dated statutory reference. The [calendar](./docs/Public-holidays.md#mauritius-public-holidays) records dated notices and the outstanding moon-sighting qualification ([A3](#a3)).
 - Supported major versions are confirmed in [D24](#d24); the plan required compatible patch versions and Docker image tags to be verified and pinned during initialisation (see [QA41](#qa41)). Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected ([D19](#d19)–[D20](#d20)). Allocations and holiday coverage both apply to 2026 and 2027.
 - **Allocation coverage:** Only years with seeded allocations have a balance available (2026 and 2027 only, under [D50](#d50)); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
 - Exact test dependency versions, test commands and performance measurement workload/tools must be verified during implementation and QA. Automated API testing is Should-have; manual QA is mandatory.
@@ -842,7 +641,7 @@ These are the choices I made or confirmed during planning and design. The dates 
 | <a name="d50"></a>D50<br>2026-12-19 | Provide Annual and Sick leave for 2026 and 2027 only. Reject new requests outside these years and stop the upgrade for unsupported history, including terminal requests.<br>**Why:** A valid date is not evidence of an entitlement. | **Alternative:** Automatically allocate future years.<br>**Effect:** Later years need explicit approval. A test-only allocation preserves the finite-date boundary check without changing application policy. | [Q14](#q14), [R17](#r17), [QA38](#qa38), [QA49](#qa49) |
 | <a name="d51"></a>D51<br>2026-12-19 | Stop initialisation if Pending and Approved days exceed the allocation. Preserve the original requests.<br>**Why:** Setting a negative result to zero would hide the excess. | **Alternative:** Increase the allocation automatically.<br>**Effect:** An exception requires separate approval and a documented employee, type and year rule in both the allocation policy and preflight, with a restart test. None is approved. | [D40](#d40), [K7.1](#k7-1), [QA49](#qa49) |
 | <a name="d52"></a>D52<br>2026-12-19 | Insert missing balances from saved usage and compare existing ones without overwriting them.<br>**Why:** Resetting a balance could conceal a faulty writer or a previous incorrect deduction. | **Alternative:** Recalculate and overwrite every row at startup.<br>**Effect:** A mismatch stops startup. Investigate its cause and obtain approval before any repair. | [R7](#r7), [K7.1](#k7-1), [QA27](#qa27), [QA49](#qa49) |
-| <a name="d53"></a>D53<br>2026-12-21 | Use the officially published provisional date of 10 March 2027 for Eid-Ul-Fitr and label it separately from the name.<br>**Why:** Omitting it would contradict the published calendar. | **Alternative:** Wait for confirmation.<br>**Effect:** Review official confirmation and apply any [correction](#mauritius-public-holidays) explicitly. | [A3](#a3), [K6](#k6), [QA21](#qa21) |
+| <a name="d53"></a>D53<br>2026-12-21 | Use the officially published provisional date of 10 March 2027 for Eid-Ul-Fitr and label it separately from the name.<br>**Why:** Omitting it would contradict the published calendar. | **Alternative:** Wait for confirmation.<br>**Effect:** Review official confirmation and apply any [correction](./docs/Public-holidays.md#mauritius-public-holidays) explicitly. | [A3](#a3), [K6](#k6), [QA21](#qa21) |
 | <a name="d54"></a>D54<br>2026-12-21 | Apply the calendar to new submissions only.<br>**Why:** Changing a saved charge could change a reservation or refund without a user action. | **Alternative:** Reprice existing requests.<br>**Effect:** Reads, reconciliation and refunds use the saved duration even after a calendar correction. | [R7](#r7), [D52](#d52), [QA19](#qa19), [QA49](#qa49) |
 | <a name="d55"></a>D55<br>2026-12-21 | If the calendar preview fails, hide both estimates and allow otherwise valid submissions.<br>**Why:** A failed preview does not establish whether the API can reserve leave. | **Alternative:** Block the form or estimate weekdays alone.<br>**Effect:** Offer retry, retain current balances and refuse to save if the server cannot verify the calendar. | [FR-09](#fr-09), [QA36](#qa36), [QA45](#qa45) |
 | <a name="d56"></a>D56<br>2026-12-21 | Combine coincident holiday names on one date.<br>**Why:** Both observances matter to the reader, but a working day can be excluded only once. | **Alternative:** Store separate events.<br>**Effect:** One date key, including both names on 1 February 2026. | [R6](#r6), [QA21](#qa21), [QA27](#qa27) |
@@ -926,7 +725,7 @@ The [planned rules](#34-proposed-rules) and [requirements](#39-requirements) inc
 | [R14](#r14), [R18](#r18), [R19](#r19) (decisions) | The API checks the reviewed version while holding the employee lock. It saves the manager ID, timestamp, outcome and new version together. | [UI](./frontend/src/components/decision-dialog.tsx), [API](./backend/Leave/LeaveRequestService.cs) and PostgreSQL | [QA14](#qa14), [QA29](#qa29), [#14 evidence](#issue-14-manager-frontend-verification) |
 | [R3](#r3), [R4](#r4), [R7](#r7), [R17](#r17) | Each employee has 22 Annual and 15 Sick days per supported year. Submission reserves days. Approval leaves availability unchanged. Rejection or cancellation restores the original duration. | [Balance service](./backend/Leave/LeaveBalanceService.cs) and [employee display](./frontend/src/components/leave-balances.tsx) | [QA19](#qa19), [QA20](#qa20), [QA38](#qa38), [QA49](#qa49) |
 | [R5](#r5), [R6](#r6), [R16](#r16), [R17](#r17), [R20](#r20) | The API rejects past start dates, active overlaps and ranges that span years or contain no working days. It uses the Mauritius business date, date-only values and UTC timestamps. New requests exclude weekends and [public holidays](#fr-09) once, without shortening the overlap period. | Submission API and database constraints | [QA16](#qa16), [QA17](#qa17), [QA18](#qa18), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
-| [R9](#r9) | The [calendar](#mauritius-public-holidays) covers 2026 and 2027. The API rejects other years before checking for zero working days. | Employee calendar and submission endpoints | [QA21](#qa21), [QA22](#qa22) |
+| [R9](#r9) | The [calendar](./docs/Public-holidays.md#mauritius-public-holidays) covers 2026 and 2027. The API rejects other years before checking for zero working days. | Employee calendar and submission endpoints | [QA21](#qa21), [QA22](#qa22) |
 | [R5](#r5), [R10](#r10) | Morning and Afternoon each cost 0.5 on one working date. Only opposite halves may share a date, even across leave types. | [Calculator](./backend/Leave/LeaveCalculator.cs), [form](./frontend/src/components/leave-form.tsx) and existing duration constraint | [QA17](#qa17), [QA25](#qa25), [QA39](#qa39) |
 | [R8](#r8), [R15](#r15) | Only employees can use employee endpoints, and only their own requests are returned. | API policy and owner-scoped queries | [QA5](#qa5), [QA11](#qa11) |
 | [R18](#r18), [R19](#r19) (creation) | The API locks the employee row before the final checks and saves the Pending request at version 1 in the same transaction. | Submission API and PostgreSQL | [QA1](#qa1), [QA39](#qa39) |
@@ -1440,7 +1239,7 @@ After [#8](https://github.com/aspyring/leave/issues/8), the [employee](#issue-9-
 
 ### Issue [#9](https://github.com/aspyring/leave/issues/9) employee request verification
 
-Verified **2026-12-18 (Mauritius)** on implementation commit [`68ec996`](https://github.com/aspyring/leave/commit/68ec996). See [#9](https://github.com/aspyring/leave/issues/9), [API contract and manual steps](#employee-requests-api), and implementation commits [`f30b20d`](https://github.com/aspyring/leave/commit/f30b20d) (calculation), [`c6f1c2b`](https://github.com/aspyring/leave/commit/c6f1c2b) (reads), [`bad5330`](https://github.com/aspyring/leave/commit/bad5330) (submission), [`e38526b`](https://github.com/aspyring/leave/commit/e38526b) (locking tests) and [`68ec996`](https://github.com/aspyring/leave/commit/68ec996) (security tests).
+Verified **2026-12-18 (Mauritius)** on implementation commit [`68ec996`](https://github.com/aspyring/leave/commit/68ec996). See [#9](https://github.com/aspyring/leave/issues/9), [API contract and manual steps](./docs/API.md#employee-requests-api), and implementation commits [`f30b20d`](https://github.com/aspyring/leave/commit/f30b20d) (calculation), [`c6f1c2b`](https://github.com/aspyring/leave/commit/c6f1c2b) (reads), [`bad5330`](https://github.com/aspyring/leave/commit/bad5330) (submission), [`e38526b`](https://github.com/aspyring/leave/commit/e38526b) (locking tests) and [`68ec996`](https://github.com/aspyring/leave/commit/68ec996) (security tests).
 
 | Verification | Observed result |
 |---|---|
@@ -1452,7 +1251,7 @@ No runtime defect was observed in the final verification. The 409 overlap is dis
 
 ### Issue [#10](https://github.com/aspyring/leave/issues/10) manager endpoint verification
 
-**2026-12-18 (Mauritius)** - [#10](https://github.com/aspyring/leave/issues/10), [contracts and manual steps](#manager-requests-api). Base [`10144d0`](https://github.com/aspyring/leave/commit/10144d0) (merged [#9](https://github.com/aspyring/leave/issues/9)); queue [`e8bbe1d`](https://github.com/aspyring/leave/commit/e8bbe1d), decisions [`c47eba8`](https://github.com/aspyring/leave/commit/c47eba8), concurrency [`5e1b77b`](https://github.com/aspyring/leave/commit/5e1b77b), safe logging [`a27f60c`](https://github.com/aspyring/leave/commit/a27f60c), security tests [`d821f6e`](https://github.com/aspyring/leave/commit/d821f6e). No migration, seed or package changes.
+**2026-12-18 (Mauritius)** - [#10](https://github.com/aspyring/leave/issues/10), [contracts and manual steps](./docs/API.md#manager-requests-api). Base [`10144d0`](https://github.com/aspyring/leave/commit/10144d0) (merged [#9](https://github.com/aspyring/leave/issues/9)); queue [`e8bbe1d`](https://github.com/aspyring/leave/commit/e8bbe1d), decisions [`c47eba8`](https://github.com/aspyring/leave/commit/c47eba8), concurrency [`5e1b77b`](https://github.com/aspyring/leave/commit/5e1b77b), safe logging [`a27f60c`](https://github.com/aspyring/leave/commit/a27f60c), security tests [`d821f6e`](https://github.com/aspyring/leave/commit/d821f6e). No migration, seed or package changes.
 
 | Check | Observed result |
 |---|---|
@@ -1466,7 +1265,7 @@ These were backend and direct HTTP checks, not a new clean checkout or browser j
 
 ### Issue [#12](https://github.com/aspyring/leave/issues/12) frontend authentication verification
 
-2026-12-18 (Mauritius), base [`fee997b`](https://github.com/aspyring/leave/commit/fee997b); API client [`169845e`](https://github.com/aspyring/leave/commit/169845e), Context [`ba7984e`](https://github.com/aspyring/leave/commit/ba7984e), routes/form [`103465c`](https://github.com/aspyring/leave/commit/103465c), retest [`801997a`](https://github.com/aspyring/leave/commit/801997a). Isolated Compose project `leave-issue12-qa`, production Next.js on localhost:13212, ASP.NET Core on localhost:18212, new private PostgreSQL 18.7 volume, dummy users. Used the alternate-port setup described under [employee requests](#employee-requests-api) and separate Playwright Chromium 149 contexts. No committed browser suite ([D33](#d33)).
+2026-12-18 (Mauritius), base [`fee997b`](https://github.com/aspyring/leave/commit/fee997b); API client [`169845e`](https://github.com/aspyring/leave/commit/169845e), Context [`ba7984e`](https://github.com/aspyring/leave/commit/ba7984e), routes/form [`103465c`](https://github.com/aspyring/leave/commit/103465c), retest [`801997a`](https://github.com/aspyring/leave/commit/801997a). Isolated Compose project `leave-issue12-qa`, production Next.js on localhost:13212, ASP.NET Core on localhost:18212, new private PostgreSQL 18.7 volume, dummy users. Used the alternate-port setup described under [employee requests](./docs/API.md#employee-requests-api) and separate Playwright Chromium 149 contexts. No committed browser suite ([D33](#d33)).
 
 **Sign-in and routing.** Both protected routes redirected guests to login. An incorrect password returned a generic 401, left an error visible and did not start a session. Employees 1 and 2 reached their respective employee dashboards and the manager reached the manager dashboard. Each user retained the correct identity after refresh. Visiting login or the other role’s route returned them to their own dashboard. After signing out, none could reopen it anonymously. This check did not exercise dashboard actions.
 
@@ -1667,7 +1466,7 @@ The UI treated a simulated 500 as an uncertain outcome, not a conflict. When the
 
 Sick leave remained at 15 days. PostgreSQL showed eight balances and four requests: Approved (5), Rejected (3), Cancelled (2) and Pending (17). The first three were version 2 and the Pending row was version 1. The employee's 2026 Annual balance and the other employee's Annual balances remained at 22. After recreation, the agent rechecked zero availability, the [singular message fix](#b10), the unsupported-year error, a delayed response during year switching, a failed balance lookup with the request list still visible, successful retry and redirection to sign-in after clearing cookies.
 
-**Persistence and recovery ([QA9](#qa9), [QA49](#qa49)).** In the isolated Compose project `leave-qa17-b941`, the ordered full-row comparison of users, requests and balances gave the same checksum (`06140336a9043ec06b135aba08c14bd1`) after rebuilding the backend, restarting it, restarting the stack, recreating containers with the same volume and restoring a custom-format dump into an empty test database. The [read-only report](./docs/balance-preflight.sql) returned eight consistent rows, then eight missing rows on a separate copy with only the core tables. On a deliberately altered restored copy it flagged a 2028 Rejected request, 23 days used against 22 and an inconsistent remaining value. The agent verified project ownership before removing the temporary containers, network, application images, test volume and configuration. The [existing database procedure](#upgrading-an-existing-database) remains unexecuted on the candidate's installation.
+**Persistence and recovery ([QA9](#qa9), [QA49](#qa49)).** In the isolated Compose project `leave-qa17-b941`, the ordered full-row comparison of users, requests and balances gave the same checksum (`06140336a9043ec06b135aba08c14bd1`) after rebuilding the backend, restarting it, restarting the stack, recreating containers with the same volume and restoring a custom-format dump into an empty test database. The [read-only report](./docs/balance-preflight.sql) returned eight consistent rows, then eight missing rows on a separate copy with only the core tables. On a deliberately altered restored copy it flagged a 2028 Rejected request, 23 days used against 22 and an inconsistent remaining value. The agent verified project ownership before removing the temporary containers, network, application images, test volume and configuration. The [existing database procedure](./docs/Database-upgrade.md#upgrading-an-existing-database) remains unexecuted on the candidate's installation.
 
 ### Public holiday verification
 
@@ -1675,7 +1474,7 @@ Sick leave remained at 15 days. PostgreSQL showed eight balances and four reques
 
 **Regression.** The [documented commands](#tests) on [upstream main at the start](https://github.com/aspyring/leave/commit/e9df57ae979125a03a249766e68a601427ff2255) passed 193 backend and 26 frontend tests. The final backend run passed 213 tests. The first frontend run after implementation passed 35 tests. After the [validation-order fix](#b12), all 36 frontend tests passed. Neither final run had failures or skips. The Release build with XML generation had no warnings or errors. Both XML files parsed successfully (272 API and 224 test members). EF reported no pending model changes. ESLint with zero warnings, strict type checking, the Next.js production build and the isolated Compose builds passed. Existing exact-balance and concurrency fixtures were extended to retain their original charges, not given weaker assertions.
 
-**Calendar and validation ([QA21](#qa21), [QA22](#qa22), [QA36](#qa36)).** The [schema tests](./backend.tests/PublicHolidaySchemaTests.cs) checked date sets, duplicate keys, missing and blank names, repeat seeding and conflicting data. Ordered SQL rows matched the [notices](#mauritius-public-holidays), including both names on 1 February. The [startup conflict diagnostic](#b11) now identifies the calendar without exposing or changing the row. All three schema checks passed on retest. The [controlled-clock tests](./backend.tests/PublicHolidaySubmissionTests.cs) charged one day for 15–16 September 2026, two for 6–10 November 2026 and one for 5–7 September 2027. They refused 10 March and 29 October–2 November 2027. With the clock set to 1 January 2025, both 4 January 2025 and 1 January 2028 returned the supported-year error before the weekend error. Cross-year validation still came first.
+**Calendar and validation ([QA21](#qa21), [QA22](#qa22), [QA36](#qa36)).** The [schema tests](./backend.tests/PublicHolidaySchemaTests.cs) checked date sets, duplicate keys, missing and blank names, repeat seeding and conflicting data. Ordered SQL rows matched the [notices](./docs/Public-holidays.md#mauritius-public-holidays), including both names on 1 February. The [startup conflict diagnostic](#b11) now identifies the calendar without exposing or changing the row. All three schema checks passed on retest. The [controlled-clock tests](./backend.tests/PublicHolidaySubmissionTests.cs) charged one day for 15–16 September 2026, two for 6–10 November 2026 and one for 5–7 September 2027. They refused 10 March and 29 October–2 November 2027. With the clock set to 1 January 2025, both 4 January 2025 and 1 January 2028 returned the supported-year error before the weekend error. Cross-year validation still came first.
 
 **Integrity ([QA19](#qa19), [QA20](#qa20), [QA27](#qa27), [QA49](#qa49)).** The [upgrade test](./backend.tests/PublicHolidayUpgradeTests.cs) began at the balance migration. All five historical rows across four statuses and the original entitlement matched after upgrade and after rebuilding a missing balance. Cancellation and rejection each returned three saved days, not two recalculated days, leaving 21 Annual days after the Approved charge. [Exact-balance tests](./backend.tests/LeaveBalanceLifecycleTests.cs) exercised both categories. [Coordinated PostgreSQL writers](./backend.tests/LeaveBalanceConcurrencyTests.cs) sharing only Independence Day returned 201 then 409. Trigger failures rolled back writes. The [endpoint tests](./backend.tests/PublicHolidayApiTests.cs) removed one date, removed a year, changed a name, substituted a date without changing the count and made the table unavailable. In each case GET and submission returned 500 with no new request or balance change.
 
@@ -1687,7 +1486,7 @@ Direct HTTP checks returned 401 anonymously, 403 for a manager and 400 for absen
 
 **Persistence ([QA9](#qa9), [K7.1](#k7-1)).** A synthetic five-day historical reservation for 28 October–3 November 2027 displayed as five in both roles while a new preview showed two. Independent SQL found zero mismatches across eight balances using saved Pending and Approved consumption. Ordered full-row checksums for six requests (`e8e023cd76b9306648703078ea13d55e`), eight balances (`7fb5a5e02cbe440ee039af45f7c6e5c4`) and 31 calendar dates (`42fc9e1f78c2254f731fc5fd86d93c95`) matched after restart, forced container recreation with the same volume and a custom-format dump restored into a separate empty test database. The [preflight report](./docs/balance-preflight.sql) returned eight consistent rows. The candidate’s database was not accessed or upgraded. Future official corrections remain a [calendar risk](#k6).
 
-**Final review.** The agent compared all 31 dates, weekdays and names in this report with the isolated PostgreSQL rows. The checksums above still matched after the final frontend rebuild and browser retest. After checking project labels and the mounted volume, the agent removed the three QA containers, project network, two application images and the dedicated test volume. The [existing installation procedure](#upgrading-an-existing-database) restores the previously missing setup section; no development upgrade was performed.
+**Final review.** The agent compared all 31 dates, weekdays and names in this report with the isolated PostgreSQL rows. The checksums above still matched after the final frontend rebuild and browser retest. After checking project labels and the mounted volume, the agent removed the three QA containers, project network, two application images and the dedicated test volume. The [existing installation procedure](./docs/Database-upgrade.md#upgrading-an-existing-database) restores the previously missing setup section; no development upgrade was performed.
 
 ### Half-day verification
 
@@ -2025,7 +1824,7 @@ The [final regression](#qa20-final) covered submission, approval, rejection, can
 
 ### Known limitations
 
-- **Leave balances.** The fixed 2026 and 2027 allocations do not roll forward. After 2027 no future leave can be submitted until another year is approved and provisioned ([D50](#d50)). The [upgrade procedure](#upgrading-an-existing-database) explains when inconsistent data blocks startup. Displayed amounts can change between refresh and submission. See the [statutory limitations](#a1).
+- **Leave balances.** The fixed 2026 and 2027 allocations do not roll forward. After 2027 no future leave can be submitted until another year is approved and provisioned ([D50](#d50)). The [upgrade procedure](./docs/Database-upgrade.md#upgrading-an-existing-database) explains when inconsistent data blocks startup. Displayed amounts can change between refresh and submission. See the [statutory limitations](#a1).
 - Overlap protection depends on every application writer acquiring the same employee lock before reading or changing leave state. Direct SQL writes can bypass business rules. Sustained lock contention can exceed the existing three-second command timeout ([K4.1](#k4-1)); clients should check the saved list before resubmitting after an uncertain failure.
 - The self-issued JWT is an assessment choice ([K3.1](#k3-1)); Microsoft [recommends standards-based OAuth/OIDC](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) for production authentication through a dedicated identity provider (OpenID Connect, or OIDC, on top of OAuth). The local HTTP exception and shared demo password are not for production; login throttling and stronger account protections are deferred ([K3.2](#k3-2), [K3.9](#k3-9)).
 - Logout deletes the cookie but cannot revoke a copied token until expiry ([D16](#d16), [K3.6](#k3-6)). Session restoration, employee request creation and manager reads and decisions check whether the account still has the expected role. The check does not lock the manager row, so a role change outside the application can still occur before the transaction commits. Employee reads still trust a validated role claim until expiry ([K3.7](#k3-7)). Cookies are not port-isolated ([K3.8](#k3-8)).
@@ -2283,7 +2082,7 @@ The diagram shows physical foreign keys only. The holiday calendar is checked in
 | `leave_types` | Seeded reference data: stable codes `Annual` and `Sick`, with readable names. No administrative leave-type management. | Must | [FR-02](#fr-02), [FR-08](#fr-08) (conditional balance) |
 | `leave_requests` | One row per request, including owner, type, date range, calculated duration, status, final decision metadata, timestamps and version. Retain terminal rows. | Must; half-day behaviour is Could | [FR-02](#fr-02), [FR-03](#fr-03), [FR-04](#fr-04), [FR-05](#fr-05), [FR-06](#fr-06), [FR-07](#fr-07), [FR-10](#fr-10), [FR-11](#fr-11), [FR-12](#fr-12), [NFR-05](#nfr-05) |
 | `leave_balances` | Composite primary key `(employee_id, leave_type_code, calendar_year)`; initial allocation and available balance stored as exact decimals. | Should ([FR-08](#fr-08)) | [FR-08](#fr-08), [D20](#d20) |
-| `public_holidays` | One row per official holiday date, with its name; dates for 2026 and 2027, [checked against the notices](#mauritius-public-holidays). | Should ([FR-09](#fr-09)) | [FR-09](#fr-09), [D18](#d18) |
+| `public_holidays` | One row per official holiday date, with its name; dates for 2026 and 2027, [checked against the notices](./docs/Public-holidays.md#mauritius-public-holidays). | Should ([FR-09](#fr-09)) | [FR-09](#fr-09), [D18](#d18) |
 
 All fields shown are required except the three decision-related fields explicitly marked nullable. `decimal` denotes PostgreSQL `numeric(5,1)` / C# `decimal`, not floating-point arithmetic. `date` maps to C# `DateOnly`; `timestamptz` stores UTC instants.
 
@@ -2519,7 +2318,7 @@ DTOs are separate from EF entities. The following are illustrative contracts, no
 - Confirmed service separation ([D42](#d42)–[D45](#d45)): keep a single request service for both roles and a small pure calculator; use the shared scoped balance helper for availability and reservations. The balance helper never owns a second transaction.
 - Authenticated identity comes from validated JWT claims; Next.js remains a presentation-only frontend; the browser calls ASP.NET Core directly. See the approved cookie and CSRF flow in [13.4](#134-data-flow-diagram). Authentication middleware, exception handling and logging remain cross-cutting rather than business entities.
 
-**Implementation boundary:** the [balance service](./backend/Leave/LeaveBalanceService.cs) is implemented. The MVP uses separate controllers, one shared request service, a calculator with no database dependencies and direct EF Core access. The helper stages changes on the same scoped context. Only the request service saves and commits a request mutation. The [startup initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) owns its separate per-employee transactions. The authentication classes and DTOs are delivered as described in the [API setup](#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The shared service now handles [employee create/list/detail/cancel](#employee-requests-api) and [manager pending review and decisions](#manager-requests-api). The same service reads [shared decisions](#fr-10). Editing is historical design only ([D63](#d63)).
+**Implementation boundary:** the [balance service](./backend/Leave/LeaveBalanceService.cs) is implemented. The MVP uses separate controllers, one shared request service, a calculator with no database dependencies and direct EF Core access. The helper stages changes on the same scoped context. Only the request service saves and commits a request mutation. The [startup initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) owns its separate per-employee transactions. The authentication classes and DTOs are delivered as described in the [API setup](./docs/API.md#authentication-api) and [issue #8 verification](#issue-8-authentication-verification). The shared service now handles [employee create/list/detail/cancel](./docs/API.md#employee-requests-api) and [manager pending review and decisions](./docs/API.md#manager-requests-api). The same service reads [shared decisions](#fr-10). Editing is historical design only ([D63](#d63)).
 
 ### 13.4 Data flow diagram
 
