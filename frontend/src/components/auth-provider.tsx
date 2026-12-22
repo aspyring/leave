@@ -107,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // restore the previous identity after sign-out.
   const checking = session.status === "checking";
   const account = session.status === "ready" ? session.user?.id : undefined;
+  const role = session.status === "ready" ? session.user?.role : undefined;
   const signedIn = account !== undefined;
   useEffect(() => {
     if (pending || (!checking && !signedIn)) return;
@@ -124,12 +125,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const user = await readSession(signal);
         if (signal.aborted) return;
         if (user) {
-          // A second tab can replace the shared cookie without an intervening anonymous response.
-          if (user.id !== account) {
+          // Revalidation may miss another tab's sign-out entirely. Do not silently move
+          // an open workflow into a different role or clear the other tab's valid cookie.
+          const roleChanged = role !== undefined && role !== user.role;
+          if (user.id !== account || roleChanged) {
             setToast("");
             setError(null);
           }
-          setSession({ status: "ready", user });
+          setSession(roleChanged ? {
+            status: "ready", user: null, notice: "Your role changed in another tab. Please sign in again.",
+          } : { status: "ready", user });
           return;
         }
         setError(null);
@@ -164,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", checkVisible);
     };
-  }, [checking, signedIn, pending, account]);
+  }, [checking, signedIn, pending, account, role]);
 
   /**
    * Confirms that the browser sends back a usable cookie for the same account before entering a

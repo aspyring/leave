@@ -1,0 +1,15 @@
+request_id,employee_id,leave_type_code,start_date,end_date,day_part,days_taken,status,decided_by_id,decided_at_utc,reason_characters,version
+1,1,Annual,2027-01-07,2027-01-07,Morning,0.5,Approved,3,2026-12-22 06:44:27.321006+00,,2
+2,1,Annual,2027-01-11,2027-01-11,FullDay,1.0,Rejected,3,2026-12-22 06:44:30.333453+00,1215,2
+3,1,Annual,2027-01-12,2027-01-12,FullDay,1.0,Cancelled,,,,2
+4,1,Annual,2027-01-13,2027-01-13,FullDay,1.0,Approved,3,2026-12-22 06:47:02.801906+00,,2
+5,2,Annual,2027-01-08,2027-01-08,Morning,0.5,Rejected,3,2026-12-22 06:47:04.388443+00,25,2
+6,2,Sick,2027-01-08,2027-01-08,Afternoon,0.5,Rejected,3,2026-12-22 06:44:34.285989+00,1215,2
+7,1,Annual,2026-12-24,2026-12-28,FullDay,2.0,Approved,3,2026-12-22 06:46:52.599909+00,,2
+8,1,Sick,2026-12-29,2026-12-29,Morning,0.5,Rejected,3,2026-12-22 06:46:53.856227+00,21,2
+9,1,Annual,2026-12-30,2026-12-30,Afternoon,0.5,Cancelled,,,,2
+10,1,Annual,2027-03-05,2027-03-08,FullDay,2.0,Approved,3,2026-12-22 06:46:56.639895+00,,2
+11,1,Sick,2027-03-09,2027-03-11,FullDay,2.0,Rejected,3,2026-12-22 06:46:57.741418+00,21,2
+12,1,Sick,2027-01-12,2027-01-12,FullDay,1.0,Cancelled,,,,2
+13,1,Sick,2027-03-09,2027-03-11,FullDay,2.0,Approved,3,2026-12-22 06:47:21.173772+00,,2
+14,1,Annual,2027-03-19,2027-03-21,FullDay,1.0,Pending,,,,1

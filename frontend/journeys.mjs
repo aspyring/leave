@@ -1,11 +1,11 @@
 /** Mutating regression for an empty, isolated issue 19 stack. Run before accessibility.mjs. */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { apiOrigin, base, setFixtureClock } from "./fixture-clock.mjs";
 
 const password = process.env.UI19_PASSWORD;
 assert(password, "Supply the isolated demo password.");
 const browser = await chromium.launch({ executablePath: process.env.UI19_CHROMIUM });
-const base = "http://localhost:13191";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const enter = locator => locator.press("Enter");
 const act = (page, name) => enter(button(page, name));
@@ -21,12 +21,14 @@ async function login(account) {
   const page = await context.newPage();
   context.setDefaultTimeout(7000);
   await page.context().route("**/api/**", route =>
-    new URL(route.request().url()).origin === "http://localhost:18191" ? route.continue() : route.abort());
+    new URL(route.request().url()).origin === apiOrigin ? route.continue() : route.abort());
   await page.goto(base + "/login");
   await page.locator("#email").fill(account + "@example.test");
   await page.locator("#password").fill(password);
   await act(page, "Sign in");
   await page.locator("h2").first().waitFor();
+  // Load the zoned calendar with native Date before freezing the form clock.
+  await setFixtureClock(page);
   return page;
 }
 
@@ -299,7 +301,7 @@ try {
   await select(employee, dec(22), null, 0);
   await see(employee, /Estimated duration: 1 working day/);
   // Advance an already mounted form, not the server or DayPicker's initial date constructors.
-  await employee.clock.setFixedTime(new Date("2026-12-22T20:00:00Z"));
+  await setFixtureClock(employee, true);
   const resume = () => employee.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await resume();
   await see(employee, /cannot be before today in Mauritius/);
@@ -318,6 +320,26 @@ try {
   await resume();
   await see(employee, /session is no longer valid/);
   assert.equal(await employee.locator("[data-dashboard]").count(), 0);
+
+  // The first tab can miss the signed-out interval. Check the destination, not
+  // just removal of the old form, and prove the manager's session still works.
+  await employee.locator("#email").fill("employee1@example.test");
+  await employee.locator("#password").fill(password);
+  await act(employee, "Sign in");
+  await row(employee, 4).waitFor();
+  await act(employee, "New request");
+  await tab.goto(base + "/employee");
+  await act(tab, "Sign out");
+  await tab.locator("#email").fill("manager@example.test");
+  await tab.locator("#password").fill(password);
+  await act(tab, "Sign in");
+  await row(tab, 4).waitFor();
+  await resume();
+  await see(employee, /role changed in another tab/);
+  assert.equal(employee.url(), base + "/login");
+  assert.equal(await employee.locator("[data-dashboard]").count(), 0);
+  await act(tab, "Refresh");
+  await row(tab, 5).waitFor();
   console.log("Read recovery, dropdowns, rollover and shared cookies passed");
 } finally {
   await browser.close();

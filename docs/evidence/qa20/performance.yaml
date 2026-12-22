@@ -1,0 +1,9 @@
+# Replace, rather than append to, the normal ports. Supply the matching origin and
+# public API build argument through the separate performance environment file.
+services:
+  frontend:
+    ports: !override ["127.0.0.1:13201:3000"]
+  backend:
+    ports: !override ["127.0.0.1:18201:8080"]
+  mailpit:
+    ports: !override ["127.0.0.1:18202:8025"]
