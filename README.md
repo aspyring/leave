@@ -97,6 +97,7 @@ docker compose config --quiet
 docker compose up -d --build --wait --wait-timeout 120
 docker compose ps
 ```
+On startup, the backend automatically applies database migrations and seeds the demo accounts, leave types, yearly allocations and public holidays. No separate migration or seeding commands are required for a fresh installation. Repeated startup preserves existing data.
 
 | Service | Address / check |
 |---|---|
@@ -1247,7 +1248,7 @@ These ideas were outside the original assessment scope. The plan was to track ea
 | ID | Idea / outcome | Dependencies | Status / issue |
 |---|---|---|---|
 | <a name="idea-01"></a>IDEA-01 | Notify employees by email when a decision is made. | [FR-04](#fr-04), [FR-05](#fr-05) | Originally not implemented. Promoted on 21 December 2026 and [verified locally](./docs/evidence/Extensions.md#decision-email-verification) as [FR-13](#fr-13); [#26](https://github.com/aspyring/leave/issues/26) |
-| <a name="idea-02"></a>IDEA-02 | Allow a manager to select an employee and view that employee's leave request history. Search and filters by status, type or year are optional proposals, not confirmed requirements. | [FR-01](#fr-01), [FR-04](#fr-04), [FR-10](#fr-10), [NFR-04](#nfr-04) | Not implemented; issue link pending |
+| <a name="idea-02"></a>IDEA-02 | Allow a manager to select an employee and view that employee's leave request history. Search and filters by status, type or year are optional proposals, not confirmed requirements. | [FR-01](#fr-01), [FR-04](#fr-04), [FR-10](#fr-10), [NFR-04](#nfr-04) | Not implemented; [Issue link](https://github.com/aspyring/leave/issues/53) |
 
 For [IDEA-02](#idea-02), an authorised manager would see only the selected employee’s history. Unauthorised callers would have no access.
 
@@ -1453,7 +1454,7 @@ The [earlier test suite](./docs/evidence/MVP.md#automated-regression-tests), [br
 
 | Scenario and result | Procedure and expected result | Observation and evidence |
 |---|---|---|
-| <a name="qa26"></a>QA26 · **Pass**<br>Clean checkout | Clone into a new directory and follow setup instructions exactly; inspect Compose port bindings and database exposure.<br>**Expected:** All services start; migrations, seed accounts and documented URLs work; only frontend/API loopback ports are published and PostgreSQL has no host port. | [22 Dec · Records](#q20-persist): Retained [clean-clone evidence](./docs/evidence/Setup.md#clean-checkout-verification). Fresh isolated builds verified startup, private PostgreSQL and loopback bindings including the additional Mailpit UI approved in [D57](#d57). Final unaided setup remains [#24](https://github.com/aspyring/leave/issues/24).<br><br>**Earlier (Pass):** The agent verified a clean local clone, default URLs, loopback bindings, private database, migrations and three successful sign-ins.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
+| <a name="qa26"></a>QA26 · **Pass**<br>Clean checkout | Clone into a new directory and follow setup instructions exactly; inspect Compose port bindings and database exposure.<br>**Expected:** All services start; migrations, seed accounts and documented URLs work; only frontend/API loopback ports are published and PostgreSQL has no host port. | [22 Dec · Records](#q20-persist): Retained [clean-clone evidence](./docs/evidence/Setup.md#clean-checkout-verification). Fresh isolated builds verified startup, private PostgreSQL and loopback bindings including the additional Mailpit UI approved in [D57](#d57). The final clean-checkout verification was completed on 22 December 2026 under [#24](https://github.com/aspyring/leave/issues/24). See the [handover evidence](./docs/evidence/Handover.md#public-access-and-setup).<br><br>**Earlier (Pass):** The agent verified a clean local clone, default URLs, loopback bindings, private database, migrations and three successful sign-ins.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa27"></a>QA27 · **Pass**<br>Repeatable seed | Restart or rerun the documented non-destructive seed process.<br>**Expected:** No duplicate accounts or overwritten existing requests/balances. | [22 Dec · Records](#q20-persist): Independent SQL: all three users, two leave types, 31 holidays, 14 requests and eight balances survived repeated startup unchanged.<br><br>**Earlier (Pass):** User, leave type and request checksums were unchanged after restart. Balances were not implemented.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression)<br>[Later balance checks](./docs/evidence/Extensions.md#leave-balance-verification) |
 | <a name="qa28"></a>QA28 · **Pass**<br>Credential and configuration review | Inspect password persistence, example configuration and tracked files.<br>**Expected:** Passwords are hashed; no real credentials or secrets are tracked. | [22 Dec · HTTP](#q20-api): Review and SQL: three distinct password verifiers, ignored local environment file, tracked example and no exposed secret identified in reviewed changes.<br><br>**Earlier (Pass):** The review covered PasswordHasher and hash upgrades, distinct stored employee hashes, the tracked example and the ignored local configuration. No real credential was identified in the files reviewed.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa29"></a>QA29 · **Pass**<br>Concurrent decisions | Send competing approval and rejection calls for one pending request.<br>**Expected:** Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | [22 Dec · Tests](#q20-races): Two authenticated reviewers: one 200 and one 409. Only the winner supplied saved metadata and a notification attempt.<br><br>**Earlier (Pass):** Approval returned 200 and rejection returned 409. Only one decision was stored, at version 2. The coordinated two-reviewer test passed.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
@@ -1519,7 +1520,7 @@ The [earlier test suite](./docs/evidence/MVP.md#automated-regression-tests), [br
 
 ### Candidate-performed manual QA
 
-**22 December 2026 · Final confirmation.** I manually repeated all the QA checks the agent performed. This confirmation covers the executed checks, not deferred editing or other untested cases. The recorded timings, automated test counts, screenshots and database extracts remain the agent’s evidence unless specifically attributed to me.
+**22 December 2026 · Final confirmation.** I personally performed manual checks of the application and reviewed the agent's regression results. My individual observations are documented below. Detailed automated tests, performance measurements and agent-executed verification are recorded separately.
 
 **22 December 2026 update.** I confirmed that I personally completed the eleven-point Mailpit review and approved the final visual refinement. This is my confirmation, not a reconstruction of individual steps or a claim that I ran the agent’s [delivery probes](#q20-mail).
 
@@ -1684,9 +1685,13 @@ I set a flexible budget of 24 hours to divide the work across the seven calendar
 
 ### Actual effort
 
+I initially planned a flexible budget of 24 hours. My corrected [work log](./docs/evidence/log.csv) records approximately 23 hours and 25 minutes of personal effort across seven working sessions. I adjusted the recorded durations to exclude breaks and unattended agent execution.
+
+As several sessions covered multiple activities, the allocation of hours to individual development phases is approximate as instructed in the assessment brief.
+
 The candidate clock log in [docs/evidence/log.csv](./docs/evidence/log.csv) contains seven entries across 17–21 December 2026. The `Duration (minutes)` values total 1,404.5 minutes, or 23 hours 24.5 minutes. The `Duration (HH:MM:SS)` values instead total 23:24:34, a four-second discrepancy in the source log; the phase allocation below uses the minutes column consistently. The descriptions cover planning, journey documentation, design, initial setup, authentication, request endpoints, frontend work, persistence testing, public-holiday and half-day work, source documentation and notification/history implementation.
 
-The CSV records session totals, not time against individual activities. I allocated mixed sessions across phases using their descriptions and marked those splits as estimates; only the overall logged total is directly recorded. The following crosswalk makes the estimates reviewable. Amounts are minutes, using the CSV's recorded `Duration (minutes)` values.
+The CSV records session totals, not time against individual activities. I had mixed sessions across phases using their descriptions and marked those splits as estimates; only the overall logged total is directly recorded. The following crosswalk makes the estimates reviewable. Amounts are minutes, using the CSV's recorded `Duration (minutes)` values.
 
 | Log entry (2026) | Logged minutes | Estimated phase allocation (minutes) |
 |---|---:|---|
@@ -1717,6 +1722,14 @@ The [#47](https://github.com/aspyring/leave/issues/47) work covered the shared r
 
 The [#43](https://github.com/aspyring/leave/issues/43) work included public-holiday changes described in the 21 December 01:34 entry. Its 75-minute backend and 100-minute frontend allocations above are estimates across the described holiday, half-day and UI work, not an exact #43-only duration. Agent implementation and verification time is not included in the candidate clock log.
 
+### Personal contribution
+
+I led the requirements engineering, planning and system design, including the architectural decisions, business rules, diagrams, task breakdown and verification strategy. AI helped me explore alternatives, but I made the final decisions.
+
+Throughout development, I researched unfamiliar technologies and implementation approaches. For example, I researched Mailpit to understand how it works and how it could support local email testing before proceeding with its integration.
+
+My personal effort also included reviewing implementation plans and generated code, performing manual QA, identifying improvements and reviewing pull requests. I used AI to accelerate development while retaining responsibility for the design, decisions and delivered application.
+
 ### Agent execution times
 
 The agent began the implementation baseline at 00:26 Mauritius time on 22 December, after the design review. Work included theme integration, employee and manager changes, browser checks, defect retests and evidence. The first implementation session ran until about 00:56. The agent resumed evidence and documentation work at 04:52 after an interruption. The gap is not recorded as work. This is an agent activity record, not a candidate time entry. No candidate clock log was supplied for [#19](https://github.com/aspyring/leave/issues/19).
@@ -1729,7 +1742,9 @@ On 22 December the agent also completed the [frontend coverage audit](./docs/evi
 
 ### AI tools used
 
-I used ChatGPT Astra to help organise the requirements and compare options. Codex helped implement the application, write tests, run checks and edit this report. I’ve separated [my manual checks](#candidate-performed-manual-qa) from the [agent’s regression](./docs/evidence/MVP.md#mandatory-mvp-regression) so that it is clear who verified what.
+I used ChatGPT and Claude to assist with requirements engineering, explore design alternatives and organise documentation. I used Codex to assist with implementation, testing, debugging and documentation.
+
+I reviewed the proposed approaches, made the final decisions and directed changes where necessary. My personal verification is documented separately from agent-executed checks.
 
 The table records each contribution at the time it was made. A pending review refers to that stage. Agent activity is not counted as my own time.
 
