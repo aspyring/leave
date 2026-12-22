@@ -1,0 +1,9 @@
+employee_id,leave_type_code,calendar_year,allocated_days,remaining_days
+1,Annual,2026,22.0,20.0
+1,Annual,2027,22.0,17.5
+1,Sick,2026,15.0,15.0
+1,Sick,2027,15.0,13.0
+2,Annual,2026,22.0,22.0
+2,Annual,2027,22.0,22.0
+2,Sick,2026,15.0,15.0
+2,Sick,2027,15.0,15.0
