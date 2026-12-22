@@ -40,7 +40,7 @@ function HistoryView({ rows, filter, setFilter }: HistoryFilter & { rows: Histor
               returning.current = false;
               node.focus();
             }
-          }} className="control" value={filter} onChange={event => {
+          }} className="control" data-filtered={filter !== "All"} value={filter} onChange={event => {
             const value = event.target.value;
             if (value === "All" || value === "Approved" || value === "Rejected") setFilter(value);
           }}>
@@ -140,7 +140,7 @@ export function ManagerDashboard() {
       <div role="group" aria-label="Manager views" className="flex flex-wrap gap-x-5 border-b">
         {(["pending", "history"] as const).map(target => (
           <button type="button" key={target} aria-pressed={target === (history ? "history" : "pending")}
-            className="min-h-11 border-b-2 border-transparent px-1 text-sm font-semibold text-muted-foreground hover:text-primary aria-pressed:border-primary aria-pressed:text-primary"
+            className="min-h-11 border-b-2 border-transparent rounded-t-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-primary aria-pressed:bg-accent aria-pressed:border-primary aria-pressed:text-primary"
             onClick={() => {
               if (target === view) return;
               setResult(undefined);

@@ -64,7 +64,7 @@ function SavedRequests({ id, open, finish, message, filter, setFilter }: {
     return <>
       <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
         Request status
-        <select className="control" value={filter} onChange={event => setFilter(event.target.value as Filter)}>
+        <select className="control" data-filtered={filter !== "All"} value={filter} onChange={event => setFilter(event.target.value as Filter)}>
           {statuses.map(value => <option key={value}>{value}</option>)}
         </select>
       </label>

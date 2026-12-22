@@ -44,7 +44,7 @@ export function RequestList({ rows, open }: {
               </span>}
               <Dates {...row} />
             </span>
-            <span className="col-span-full text-sm tabular-nums md:col-span-1">{duration(row.daysTaken)}</span>
+            <span className="col-span-full text-sm font-semibold tabular-nums md:col-span-1">{duration(row.daysTaken)}</span>
             <span className="col-start-2 row-start-1 md:col-auto md:row-auto"><Status {...row} /></span>
             <span className="col-start-3 row-start-1 text-primary md:col-auto md:row-auto">
               <span className="sr-only">{"employeeId" in row && row.status === "Pending" ? "Review" : "View details"}</span>

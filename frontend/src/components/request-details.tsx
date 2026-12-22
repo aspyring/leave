@@ -4,10 +4,10 @@ import type { HistoricalRequest, PendingRequest } from "@/lib/manager";
 
 /** Pairs each state with a colour while retaining a visible text label. */
 const statusStyles = {
-  Pending: "bg-muted text-warning",
-  Approved: "bg-muted text-positive",
-  Rejected: "bg-muted text-destructive",
-  Cancelled: "bg-muted text-muted-foreground",
+  Pending: "bg-pending text-pending-foreground",
+  Approved: "bg-approved text-approved-foreground",
+  Rejected: "bg-rejected text-rejected-foreground",
+  Cancelled: "bg-cancelled text-cancelled-foreground",
 };
 
 /** Display UTC audit instants in Mauritius time regardless of the device time zone. */
@@ -21,10 +21,10 @@ const timestamp = new Intl.DateTimeFormat("en-GB", {
  */
 export function Dates({ startDate, endDate, dayPart }: LeaveDetails) {
   return (
-    <span className="text-sm tabular-nums">
+    <span className="text-sm font-medium tabular-nums text-detail">
       <time dateTime={startDate}>{displayDate(startDate)}</time>
       {startDate !== endDate && <> to <time dateTime={endDate}>{displayDate(endDate)}</time></>}
-      <span className="block text-muted-foreground">{periodLabels[dayPart]}</span>
+      <span className="block font-normal text-muted-foreground">{periodLabels[dayPart]}</span>
     </span>
   );
 }
@@ -32,7 +32,7 @@ export function Dates({ startDate, endDate, dayPart }: LeaveDetails) {
 /** Names the saved state so colour is not the only cue. */
 export function Status({ status }: LeaveDetails) {
   return (
-    <span className={`rounded-full px-3 py-1 text-[0.8125rem] font-semibold ${statusStyles[status]}`}>
+    <span className={`inline-flex items-center rounded-full px-3 py-1 text-[0.8125rem] font-semibold ${statusStyles[status]}`}>
       {status}
     </span>
   );
@@ -59,10 +59,10 @@ export function RequestDetails({ request }: { request: LeaveRequest | PendingReq
           <dt>Employee</dt><dd className="font-medium">{request.employeeDisplayName} (ID {request.employeeId})</dd>
         </>}
         <dt>Leave dates</dt><dd><Dates {...request} /></dd>
-        <dt>Duration</dt><dd>{duration(request.daysTaken)}</dd>
-        <dt>Submitted</dt><dd>{timestamp.format(new Date(request.createdAt))}</dd>
+        <dt>Duration</dt><dd className="font-semibold tabular-nums">{duration(request.daysTaken)}</dd>
+        <dt>Submitted</dt><dd className="tabular-nums text-detail">{timestamp.format(new Date(request.createdAt))}</dd>
         {"decidedAt" in request && request.decidedAt && <>
-          <dt>Decision time</dt><dd>{timestamp.format(new Date(request.decidedAt))}</dd>
+          <dt>Decision time</dt><dd className="tabular-nums text-detail">{timestamp.format(new Date(request.decidedAt))}</dd>
           {"managerDisplayName" in request ? <>
             <dt>Decided by</dt><dd>{request.managerDisplayName} (ID {request.decidedById})</dd>
           </> : <><dt>Manager ID</dt><dd>{request.decidedById}</dd></>}

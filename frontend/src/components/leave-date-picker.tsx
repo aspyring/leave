@@ -35,13 +35,15 @@ type PickerProps = {
 function MarkedDay({ modifiers, children, ...props }: ComponentProps<typeof CalendarDayButton>) {
   return (
     <CalendarDayButton {...props} modifiers={modifiers}>
-      {children}
+      <span className={modifiers.disabled ? "line-through" : modifiers.weekend ? "underline decoration-dotted underline-offset-4" : undefined}>
+        {children}
+      </span>
       {(modifiers.am || modifiers.pm || modifiers.booked) && (
-        <small aria-hidden className="absolute bottom-0.5 text-[11px] font-bold leading-none">
-          {modifiers.booked ? "×" : modifiers.am ? "AM" : "PM"}
+        <small aria-hidden className="absolute bottom-0.5 rounded-sm bg-accent px-0.5 text-[10px] font-bold leading-none text-primary">
+          {modifiers.booked ? "×" : modifiers.am ? " AM" : " PM"}
         </small>
       )}
-      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold rounded-sm bg-muted text-warning">
+      {modifiers.holiday && <small aria-hidden className="absolute right-0.5 top-0.5 text-[10px] font-bold rounded-sm bg-pending text-pending-foreground">
         ◆{modifiers.provisional && "*"}
       </small>}
     </CalendarDayButton>
@@ -65,6 +67,8 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
   const to = endDate ? calendarDate(endDate) : undefined;
   const summary = startDate ? displayDate(startDate) + (endDate === startDate ? "" :
     endDate ? " – " + displayDate(endDate) : " – Choose end date") : "Choose dates";
+  // Explain which half remains free without selecting it on the employee's behalf.
+  const taken = half && startDate ? occupied(requests, startDate, startDate) : null;
   const holidays = [...(calendar?.rows ?? [])].filter(([date]) => date.startsWith(month));
 
   /** Use the date's own year even when navigating at the December/January boundary. */
@@ -89,7 +93,7 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
         <PopoverTrigger render={<Button id="dates" type="button" variant="outline"
           aria-labelledby="dates-label dates-value" aria-invalid={!!error} aria-describedby={error ? "dates-error" : undefined}
           className="h-auto min-h-11 w-full justify-start border-input px-3 text-left font-normal whitespace-normal" />}>
-          <CalendarDays aria-hidden /><span id="dates-value">{summary}</span>
+          <CalendarDays aria-hidden className="text-primary" /><span id="dates-value">{summary}</span>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Choose leave dates" initialFocus={false}
           className="max-h-[min(90dvh,var(--available-height))] w-[min(24rem,92vw)] gap-2 overflow-y-auto p-3">
@@ -122,9 +126,8 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
             className="w-full p-0 [--cell-size:min(2.75rem,10vw)] [&_select:focus-visible]:opacity-100 [&_select:focus-visible]:outline-2"
             classNames={{
               week: "mt-1 flex w-full",
-              disabled: "text-muted-foreground [&_button:disabled]:opacity-100 [&_button]:line-through",
+              disabled: "text-unavailable",
               today: "rounded-md ring-1 ring-primary",
-              range_middle: "rounded-none [&_button]:bg-accent [&_button]:text-primary",
             }}
             components={{ DayButton: MarkedDay }}
             modifiers={{
@@ -135,21 +138,33 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
               holiday: date => !!holiday(date),
               provisional: date => !!holiday(date)?.provisional,
             }}
-            modifiersClassNames={{ weekend: "bg-muted underline decoration-dotted", holiday: "bg-muted" }}
+            modifiersClassNames={{ weekend: "bg-muted", holiday: "bg-pending" }}
             labels={{ labelDayButton: (date, flags) => {
               const entry = holiday(date);
-              return [flags.today && "Today", dayLabel.format(date), flags.selected && "selected", flags.weekend && "weekend", entry?.name,
-                entry?.provisional && "provisional date", flags.am && "morning booked",
-                flags.pm && "afternoon booked", flags.booked && "fully booked", !requests && "bookings unknown", !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
+              // Match the visible number and period for voice control. Keep the full date and
+              // spell out the booking so "7 AM" cannot be mistaken for an appointment time.
+              const number = Number(calendarKey(date).slice(-2));
+              const marker = flags.am ? `${number}, AM (morning booked)`
+                : flags.pm ? `${number}, PM (afternoon booked)` : null;
+              return [marker, flags.today && "Today", dayLabel.format(date), flags.selected && "selected",
+                flags.weekend && "weekend", entry?.name, entry?.provisional && "provisional date",
+                flags.booked && "fully booked", !requests && "bookings unknown",
+                !calendar?.rows && "holidays unknown"].filter(Boolean).join(", ");
             } }}
           />
-          <div className="space-y-1 border-t pt-2 text-[0.8125rem] leading-5">
-            <p><span className="font-medium text-warning">◆ Holiday</span> · * Provisional · <u className="decoration-dotted">Weekend</u></p>
-            <p>{requests ? "AM / PM = period booked · × = fully booked" : "Bookings unavailable."}</p>
-            {calendar?.rows ? <ul aria-label="Holidays this month">
-              {!holidays.length && <li>No public holidays this month.</li>}
-              {holidays.map(([date, entry]) => <li key={date}>
-                <strong>{Number(date.slice(-2))}</strong> — {entry.name}{entry.provisional && " (provisional date, subject to confirmation)"}
+          <div className="space-y-1.5 border-t pt-2 text-[0.8125rem] leading-5 text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="rounded bg-pending px-1.5 font-medium text-pending-foreground">◆ Holiday</span>
+              <span>* Provisional</span>
+              <span className="underline decoration-dotted underline-offset-4">Weekend</span>
+            </p>
+            {requests ? <p><strong className="text-primary">AM / PM</strong> booked · <strong className="text-detail">×</strong> Fully booked</p>
+              : <p>Bookings unavailable.</p>}
+            {calendar?.rows ? <ul aria-label="Holidays this month" className="space-y-0.5">
+              {!holidays.length && <li>No holidays this month.</li>}
+              {holidays.map(([date, entry]) => <li key={date} className="flex gap-2">
+                <time dateTime={date} className="w-5 shrink-0 text-right font-semibold tabular-nums text-detail">{Number(date.slice(-2))}</time>
+                <span>{entry.name}{entry.provisional && " (provisional)"}</span>
               </li>)}
             </ul> : calendar?.failed ? <p role="alert">Holidays unavailable. <Button type="button" variant="outline" onClick={() => {
                 summaryRef.current?.focus();
@@ -157,10 +172,14 @@ export function LeaveDatePicker({ dates, change, today, calendars, error, half, 
               }}>Retry holidays</Button></p>
               : <p role="status">Loading holidays…</p>}
           </div>
-          <p ref={summaryRef} tabIndex={-1} role="status" className="rounded-lg bg-accent p-2 text-sm">{summary}</p>
-          <div className="flex justify-between">
-            <Button type="button" variant="ghost" onClick={() => change({ startDate: "", endDate: "" })}>Clear dates</Button>
-            <Button type="button" onClick={() => {
+          <p ref={summaryRef} tabIndex={-1} role="status" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-primary">
+            {summary}
+            {taken === "Morning" && " · Morning booked"}
+            {taken === "Afternoon" && " · Afternoon booked"}
+          </p>
+          <div className="flex flex-wrap justify-between gap-2">
+            <Button type="button" className="h-10 text-detail" variant="ghost" onClick={() => change({ startDate: "", endDate: "" })}>Clear dates</Button>
+            <Button type="button" className="h-10 px-4" onClick={() => {
               // Keep this button mounted and the popover open when completing a one-day range.
               if (startDate && !endDate) change({ startDate, endDate: startDate });
               else setOpen(false);

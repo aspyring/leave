@@ -189,9 +189,9 @@ export function LeaveForm({ year, back, submitted }: {
         </div>
         <fieldset className="min-w-0 space-y-2">
           <legend className="font-medium">Leave duration</legend>
-          <div className="flex flex-wrap gap-x-6">
+          <div className="flex flex-wrap gap-x-2">
             {["Full day", "Half day"].map((label, index) => (
-              <label key={label} className="flex min-h-9 items-center gap-2">
+              <label key={label} className="choice">
                 <input type="radio" name="duration" className="size-4"
                   checked={half === (index === 1)} onChange={() => switchMode(index === 1)} />{label}
               </label>
@@ -204,9 +204,9 @@ export function LeaveForm({ year, back, submitted }: {
         {half && (
           <fieldset className="space-y-2 sm:col-span-2">
             <legend className="font-medium">Period</legend>
-            <div className="flex flex-wrap gap-x-6 gap-y-1">
+            <div className="flex flex-wrap gap-x-2 gap-y-1">
               {(["Morning", "Afternoon"] as const).map(part => (
-                <label key={part} className="flex min-h-9 items-center gap-2">
+                <label key={part} className="choice">
                   <input type="radio" name="period" className="size-4" required
                     data-invalid={!!errors.dayPart} aria-describedby={errors.dayPart ? "period-error" : undefined}
                     disabled={!startDate || !!dateError || conflicts(booked, part)} checked={period === part}
@@ -219,7 +219,7 @@ export function LeaveForm({ year, back, submitted }: {
           </fieldset>
         )}
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-accent p-3 sm:col-span-2">
-          <output htmlFor="dates" className="font-medium empty:hidden">
+          <output htmlFor="dates" className="font-semibold text-primary empty:hidden">
             {estimate ? `Estimated duration: ${duration(estimate)}.`
               : !startDate ? "Choose a date to begin." : !endDate ? "Choose an end date or use the same day."
               : half && !period && !dateError ? "Select a period." : null}

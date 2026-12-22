@@ -1,3 +1,4 @@
+import { CalendarDays, HeartPulse } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
@@ -68,16 +69,21 @@ function BalanceSnapshot({ year, type, days, retry }: Props & { retry: () => voi
     <section aria-label={`Leave balances for ${year}`} className="space-y-2 text-sm">
       <div className={selected ? "" : "grid gap-3 sm:grid-cols-2"}>
         {(selected ? [selected] : rows).map(row => (
-          <div key={row.leaveTypeCode} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border bg-card p-4">
-            <p className="w-full font-medium">{row.leaveTypeCode} leave · {year}</p>
-            <p className="text-xl font-semibold tabular-nums">{duration(row.remainingDays)} available</p>
+          <div key={row.leaveTypeCode} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-balance-border bg-balance p-4">
+            <p className="flex w-full items-center gap-2 font-medium text-detail">
+              {row.leaveTypeCode === "Annual"
+                ? <CalendarDays aria-hidden className="size-4 text-primary" />
+                : <HeartPulse aria-hidden className="size-4 text-primary" />}
+              {row.leaveTypeCode} leave · {year}
+            </p>
+            <p className="text-xl font-semibold tabular-nums text-primary">{duration(row.remainingDays)} available</p>
             <p className="text-muted-foreground">of {row.allocatedDays} allocated</p>
           </div>
         ))}
       </div>
       <p className="text-muted-foreground">Pending requests reserve days.</p>
       {selected && days != null && (
-        <p role="status" className="font-medium">
+        <p role="status" className={days > selected.remainingDays ? "font-medium text-destructive" : "font-medium text-primary"}>
           {days > selected.remainingDays
             ? "Not enough leave available. Choose fewer days or refresh."
             : `Estimated balance after submission: ${duration(selected.remainingDays - days)}.`}
