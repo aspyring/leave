@@ -1,62 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CalendarCheck, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { DecisionDialog, type ReviewResult } from "@/components/decision-dialog";
-import { Dates, duration, RequestDetails, Status } from "@/components/request-details";
+import { EmptyList, focusHeading, RequestList } from "@/components/request-list";
+import { RequestDetails } from "@/components/request-details";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { getPending, listHistory, listPending, type HistoricalRequest, type PendingRequest } from "@/lib/manager";
 
-/**
- * Shares rows between the queue and history. Each button has its own grid, so the desktop
- * status column reserves the same space for every outcome to keep leave details aligned.
- */
-function RequestList({ rows, open }: { rows: (PendingRequest | HistoricalRequest)[]; open: (id: number) => void }) {
-  if (!rows.length) return (
-    <div className="rounded-xl border border-dashed bg-teal-50/40 px-4 py-12 text-center">
-      <CalendarCheck aria-hidden className="mx-auto mb-3 size-8 text-teal-800" />
-      <p className="font-medium">No pending requests</p>
-      <p className="mt-1 text-sm text-muted-foreground">Refresh to check for new leave requests.</p>
-    </div>
-  );
+/** Keep the selected outcome outside the replaceable network snapshot. */
+type Outcome = "All" | HistoricalRequest["status"];
+type HistoryFilter = { filter: Outcome; setFilter: (value: Outcome) => void };
 
-  return (
-    <ul className="divide-y rounded-xl border">
-      {rows.map(row => (
-        <li key={row.id}>
-          <button type="button" onClick={() => open(row.id)}
-            className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 rounded-xl p-4 text-left hover:bg-teal-50 md:grid-cols-[minmax(0,1fr)_14rem_8rem_5.5rem_1rem]">
-            <span className="grid gap-1 wrap-anywhere">
-              <span className="font-medium">{row.employeeDisplayName}</span>
-              <span className="text-sm text-muted-foreground">Employee ID {row.employeeId}</span>
-            </span>
-            <span className="col-span-full grid gap-1 md:col-span-1">
-              <span className="font-medium">{row.leaveTypeCode} leave <span className="text-sm font-normal text-muted-foreground">#{row.id}</span></span>
-              <Dates {...row} />
-            </span>
-            <span className="text-sm text-muted-foreground">{duration(row.daysTaken)}</span>
-            <span className="col-start-2 row-start-1 justify-self-end md:col-auto md:row-auto md:justify-self-start"><Status {...row} /></span>
-            <span className="flex items-center justify-self-end text-sm font-medium text-teal-900">
-              <span className="md:sr-only">{row.status === "Pending" ? "Review" : "View details"}</span><ChevronRight aria-hidden className="size-4" />
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Preserves the outcome filter while inspecting a decision, without mounting review controls. */
-function HistoryView({ rows }: { rows: HistoricalRequest[] }) {
-  const [filter, setFilter] = useState<"All" | HistoricalRequest["status"]>("All");
+/** Historical details are a read-only part of the snapshot, never an actionable review. */
+function HistoryView({ rows, filter, setFilter }: HistoryFilter & { rows: HistoricalRequest[] }) {
   const returning = useRef(false);
   const [selected, setSelected] = useState<HistoricalRequest>();
-  if (!rows.length) return <p role="status">No decisions yet.</p>;
+  if (!rows.length) return <EmptyList>No decisions yet</EmptyList>;
   if (selected) return (
     <>
-      <h3 tabIndex={-1} ref={focusHeading} className="font-semibold">Decision for request #{selected.id}</h3>
+      <h3 tabIndex={-1} ref={focusHeading} className="text-lg font-semibold">Decision for request #{selected.id}</h3>
       <RequestDetails request={selected} />
       <Button variant="outline" onClick={() => { returning.current = true; setSelected(undefined); }}>
         <ArrowLeft aria-hidden /> Back to history
@@ -67,22 +32,25 @@ function HistoryView({ rows }: { rows: HistoricalRequest[] }) {
   const visible = rows.filter(row => filter === "All" || row.status === filter);
   return (
     <>
-      <label className="flex items-center gap-3 text-sm font-medium">
-        Outcome
-        <select ref={node => {
-          if (node && returning.current) {
-            returning.current = false;
-            node.focus();
-          }
-        }} className="rounded-md border px-3 py-2" value={filter} onChange={event => {
-          const value = event.target.value;
-          if (value === "All" || value === "Approved" || value === "Rejected") setFilter(value);
-        }}>
-          <option>All</option><option>Approved</option><option>Rejected</option>
-        </select>
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <label className="flex items-center gap-3 font-medium">
+          Outcome
+          <select ref={node => {
+            if (node && returning.current) {
+              returning.current = false;
+              node.focus();
+            }
+          }} className="control" data-filtered={filter !== "All"} value={filter} onChange={event => {
+            const value = event.target.value;
+            if (value === "All" || value === "Approved" || value === "Rejected") setFilter(value);
+          }}>
+            <option>All</option><option>Approved</option><option>Rejected</option>
+          </select>
+        </label>
+        <p role="status" className="text-muted-foreground">{visible.length} {visible.length === 1 ? "decision" : "decisions"} · Newest first</p>
+      </div>
       {visible.length ? <RequestList rows={visible} open={id => setSelected(rows.find(row => row.id === id))} /> :
-        <p role="status">No {filter.toLowerCase()} requests.</p>}
+        <EmptyList>No {filter.toLowerCase()} requests</EmptyList>}
     </>
   );
 }
@@ -91,7 +59,7 @@ function HistoryView({ rows }: { rows: HistoricalRequest[] }) {
  * Loads shared history, the queue or one reviewable snapshot. Only a successful
  * detail read mounts the decision controls.
  */
-function ManagerView({ history, id, open, finish, draft }: {
+function ManagerView({ history, id, open, finish, draft, filter, setFilter }: HistoryFilter & {
   history: boolean;
   id: number | null;
   open: (id: number) => void;
@@ -126,9 +94,12 @@ function ManagerView({ history, id, open, finish, draft }: {
   }, [expireSession, history, id]);
 
   if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
-  if (!data) return <p role="status">{history ? "Loading decision history..." : id === null ? "Loading pending requests…" : "Loading request…"}</p>;
-  if ("decisions" in data) return <HistoryView rows={data.decisions} />;
-  if (Array.isArray(data)) return <RequestList rows={data} open={open} />;
+  if (!data) return <p role="status">{history ? "Loading decision history…" : id === null ? "Loading pending requests…" : "Loading request…"}</p>;
+  if ("decisions" in data) return <HistoryView filter={filter} setFilter={setFilter} rows={data.decisions} />;
+  if (Array.isArray(data)) return data.length ? <>
+    <p role="status" className="text-sm text-muted-foreground">{data.length} {data.length === 1 ? "request" : "requests"} · Oldest first</p>
+    <RequestList rows={data} open={open} />
+  </> : <EmptyList>No pending requests</EmptyList>;
 
   // Only restore a failed rejection on the same freshly loaded request version.
   const reason = draft?.id === data.id && draft.version === data.version ? draft.reason : "";
@@ -143,18 +114,16 @@ function ManagerView({ history, id, open, finish, draft }: {
   );
 }
 
-/** Announces view changes by moving keyboard focus to the newly mounted heading. */
-function focusHeading(node: HTMLHeadingElement | null) {
-  node?.focus();
-}
 
 /**
  * Switches between history, the shared queue and individual review. Changing the key on refresh discards
  * stale data and confirmation state.
  */
 export function ManagerDashboard() {
-  const [history, setHistory] = useState(false);
-  const [id, setId] = useState<number | null>(null);
+  const [view, setView] = useState<"pending" | "history" | number>("pending");
+  const [filter, setFilter] = useState<Outcome>("All");
+  const history = view === "history";
+  const id = typeof view === "number" ? view : null;
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<ReviewResult>();
 
@@ -163,20 +132,27 @@ export function ManagerDashboard() {
    */
   function finish(outcome?: ReviewResult) {
     setResult(outcome);
-    setId(null);
+    setView("pending");
   }
 
   return (
     <section className="space-y-5 border-t pt-6">
-      <div role="group" aria-label="Manager views" className="flex flex-wrap gap-2">
-        <Button variant={history ? "outline" : "default"} aria-pressed={!history}
-          onClick={() => { if (history) { setHistory(false); finish(); } }}>Pending requests</Button>
-        <Button variant={history ? "default" : "outline"} aria-pressed={history}
-          onClick={() => { if (!history) { setHistory(true); finish(); } }}>Decision history</Button>
+      <div role="group" aria-label="Manager views" className="flex flex-wrap gap-x-5 border-b">
+        {(["pending", "history"] as const).map(target => (
+          <button type="button" key={target} aria-pressed={target === (history ? "history" : "pending")}
+            className="min-h-11 border-b-2 border-transparent rounded-t-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-primary aria-pressed:bg-accent aria-pressed:border-primary aria-pressed:text-primary"
+            onClick={() => {
+              if (target === view) return;
+              setResult(undefined);
+              setView(target);
+            }}>
+            {target === "history" ? "Decision history" : "Pending requests"}
+          </button>
+        ))}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 key={history ? "history" : id} tabIndex={-1} ref={focusHeading}
-          className="text-2xl font-semibold tracking-tight outline-none">
+          className="view-title">
           {history ? "Decision history" : id === null ? "Pending requests" : `Review request #${id}`}
         </h2>
         <div className="flex flex-wrap items-center gap-2">
@@ -190,9 +166,9 @@ export function ManagerDashboard() {
           )}
         </div>
       </div>
-      {id === null && result && <p role="alert" className="text-sm text-destructive">{result.message}</p>}
+      {id === null && result && <p role="alert" className="panel text-sm text-destructive">{result.message}</p>}
       <ManagerView history={history} key={`${history}:${id}:${revision}`} id={id}
-        open={setId} finish={finish} draft={result?.draft} />
+        filter={filter} setFilter={setFilter} open={setView} finish={finish} draft={result?.draft} />
     </section>
   );
 }

@@ -47,6 +47,16 @@ function failure(error: unknown) {
   return "The service returned an error. Please try again later.";
 }
 
+/** Disabling the submitting button may have released focus. Do not interrupt an active input. */
+export function focusAuthFailure(node: HTMLParagraphElement | null) {
+  if (node && document.activeElement === document.body) node.focus();
+}
+
+/** Repeated session failures replace Retry, so announce the new explanation first. */
+function focusError(node: HTMLParagraphElement | null) {
+  node?.focus();
+}
+
 /** A previously recognised session has become unusable. This is not a confirmed voluntary sign-out. */
 const expired: Session = {
   status: "ready", user: null, notice: "Your session is no longer valid. Please sign in again.",
@@ -96,7 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Cancel outstanding reads when a mutation starts so stale responses cannot
   // restore the previous identity after sign-out.
   const checking = session.status === "checking";
-  const signedIn = session.status === "ready" && !!session.user;
+  const account = session.status === "ready" ? session.user?.id : undefined;
+  const signedIn = account !== undefined;
   useEffect(() => {
     if (pending || (!checking && !signedIn)) return;
     let controller: AbortController | undefined;
@@ -113,6 +124,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const user = await readSession(signal);
         if (signal.aborted) return;
         if (user) {
+          // A second tab can replace the shared cookie without an intervening anonymous response.
+          if (user.id !== account) {
+            setToast("");
+            setError(null);
+          }
           setSession({ status: "ready", user });
           return;
         }
@@ -148,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", checkVisible);
     };
-  }, [checking, signedIn, pending]);
+  }, [checking, signedIn, pending, account]);
 
   /**
    * Confirms that the browser sends back a usable cookie for the same account before entering a
@@ -207,11 +223,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  if (session.status === "checking") return <p role="status">Checking your session…</p>;
+  if (session.status === "checking") return <h1 className="view-title"><span role="status">Checking your session…</span></h1>;
   if (session.status === "unavailable") {
     return (
-      <div className="max-w-sm space-y-4 text-center">
-        <p role="alert">Could not verify your session. {session.error}</p>
+      <div className="panel mx-auto max-w-sm space-y-4 text-center">
+        <h1 className="text-xl font-semibold">Session unavailable</h1>
+        <p role="alert" tabIndex={-1} ref={focusError}>Could not verify your session. {session.error}</p>
         <Button onClick={() => setSession({ status: "checking" })}>Retry</Button>
       </div>
     );
@@ -219,7 +236,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext value={{ user: session.user, notice: session.notice, pending, error, signIn, signOut, expireSession, notify: setToast }}>
-      <div role="status" className="fixed top-4 z-10 rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
+      <div role="status" className="mb-5 mx-auto w-fit max-w-full wrap-anywhere rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground shadow-md empty:hidden">
         {toast}
       </div>
       {children}

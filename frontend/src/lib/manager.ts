@@ -54,10 +54,7 @@ export async function decide({ id, version: reviewedVersion }: PendingRequest, d
   });
   const saved = readRequest(await response.json());
   if (saved.id !== id || saved.version !== reviewedVersion + 1 ||
-      !saved.decidedAt || saved.decidedById === null ||
-      (decision.action === "approve"
-        ? saved.status !== "Approved" || saved.rejectionReason !== null
-        : saved.status !== "Rejected" || !saved.rejectionReason)) {
+      saved.status !== (decision.action === "approve" ? "Approved" : "Rejected")) {
     throw new Error("Unexpected decision response");
   }
   return saved;
@@ -78,13 +75,11 @@ export async function listHistory(signal: AbortSignal): Promise<HistoricalReques
   if (!Array.isArray(rows)) throw new Error("Unexpected history response");
   return rows.map(({ request, employeeId, employeeDisplayName, managerDisplayName }): HistoricalRequest => {
     const saved = readRequest(request);
-    const { status, rejectionReason } = saved;
+    const { status } = saved;
     if (!Number.isSafeInteger(employeeId) ||
         typeof employeeDisplayName !== "string" || !employeeDisplayName.trim() ||
         typeof managerDisplayName !== "string" || !managerDisplayName.trim() ||
-        !saved.decidedAt || saved.decidedById === null ||
-        (status !== "Approved" && status !== "Rejected") ||
-        (status === "Approved" ? rejectionReason !== null : !rejectionReason?.trim())) {
+        (status !== "Approved" && status !== "Rejected")) {
       throw new Error("Unexpected historical request");
     }
     return { ...saved, status, employeeId, employeeDisplayName, managerDisplayName };

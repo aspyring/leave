@@ -102,7 +102,7 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
     }}>
       <AlertDialogTrigger disabled={pending} render={
         <Button variant={rejecting ? "destructive" : "default"}
-          className={rejecting ? "h-11 px-5 text-rose-900" : "h-11 bg-teal-900 px-5 hover:bg-teal-950"} />
+          className={rejecting ? "h-11 px-5 text-destructive" : "h-11 px-5"} />
       }>
         {rejecting ? <><X aria-hidden /> Reject</> : <><Check aria-hidden /> Approve</>}
       </AlertDialogTrigger>
@@ -117,21 +117,22 @@ export function DecisionDialog({ request, action, initialReason = "", finish }: 
           </AlertDialogDescription>
         </AlertDialogHeader>
         {rejecting && (
-          <div className="space-y-2 text-sm">
+          // Let the grid item shrink even when the content-sized textarea holds one long word.
+          <div className="min-w-0 space-y-2 text-sm">
             <label htmlFor="reason" className="block font-medium">Rejection reason (required)</label>
             <Textarea id="reason" ref={input} required value={reason} readOnly={saving}
-              className="max-h-40 min-h-24 border-neutral-500"
+              className="max-h-40 min-h-24 border-input"
               onChange={event => { setReason(event.target.value); setError(""); }}
               aria-invalid={!!error} aria-describedby={error ? "reason-error reason-help" : "reason-help"} />
             {error && <p id="reason-error" role="alert" className="text-destructive">{error}</p>}
             <p id="reason-help" className="text-muted-foreground">The employee will see this reason.</p>
           </div>
         )}
-        <p className="text-sm" role="status">{saving ? "Saving decision…" : "This decision cannot be undone."}</p>
+        <p className="rounded-lg bg-muted p-3 text-sm" role="status">{saving ? "Saving decision…" : "This decision cannot be undone."}</p>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel} disabled={saving} className="h-10">Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={confirm} disabled={saving || pending}
-            className={rejecting ? "h-10 bg-destructive text-white hover:bg-destructive/90" : "h-10 bg-teal-900 hover:bg-teal-950"}>
+            className={rejecting ? "h-10 bg-destructive text-danger-foreground hover:bg-danger-hover" : "h-10"}>
             {saving && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}
             {rejecting ? "Confirm rejection" : "Confirm approval"}
           </AlertDialogAction>

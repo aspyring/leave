@@ -2,9 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
-import { useAuth } from "@/components/auth-provider";
+import { focusAuthFailure, useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+/** Restore a meaningful starting point after sign-out, expiry or session retry. */
+function focusLogin(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
 
 /** Local field guidance, distinct from a failed server authentication attempt. */
 type Errors = { email?: string; password?: string };
@@ -44,32 +49,32 @@ export function LoginForm() {
   }
 
   return (
-    <>
-      <h1 className="text-3xl font-semibold tracking-tight">Sign in</h1>
+    <div className="panel mx-auto max-w-md sm:mt-[10vh] sm:p-8">
+      <h1 ref={focusLogin} tabIndex={-1} className="w-fit text-3xl font-semibold tracking-tight">Sign in</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         {notice ?? "Use your work email and password to continue."}
       </p>
       <form method="post" noValidate onSubmit={submit} className="mt-7 space-y-5">
         <div className="space-y-2">
-          <label htmlFor="email" className="text-sm font-medium">Email address</label>
+          <label htmlFor="email" className="block text-sm font-medium">Email address</label>
           <Input
             id="email" name="email" type="email" autoComplete="username"
             placeholder="you@example.com" required readOnly={pending}
             aria-invalid={!!errors.email} aria-describedby={errors.email ? "email-error" : undefined}
             onChange={() => setErrors({ ...errors, email: undefined })}
-            className="h-11 border-neutral-500 px-3"
+            className="h-11 border-input px-3"
           />
           {errors.email && <p id="email-error" role="alert" className="text-sm text-destructive">{errors.email}</p>}
         </div>
         <div className="space-y-2">
-          <label htmlFor="password" className="text-sm font-medium">Password</label>
+          <label htmlFor="password" className="block text-sm font-medium">Password</label>
           <div className="relative">
             <Input
               id="password" name="password" type={visible ? "text" : "password"}
               autoComplete="current-password" required readOnly={pending}
               aria-invalid={!!errors.password} aria-describedby={errors.password ? "password-error" : undefined}
               onChange={() => setErrors({ ...errors, password: undefined })}
-              className="h-11 border-neutral-500 pr-12 pl-3"
+              className="h-11 border-input pr-12 pl-3"
             />
             <Button
               type="button" variant="ghost" size="icon" disabled={pending}
@@ -82,11 +87,11 @@ export function LoginForm() {
           </div>
           {errors.password && <p id="password-error" role="alert" className="text-sm text-destructive">{errors.password}</p>}
         </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" disabled={pending} className="mt-2 h-11 w-full gap-2 bg-teal-900 hover:bg-teal-950">
+        {error && <p ref={focusAuthFailure} tabIndex={-1} role="alert" className="text-sm text-destructive">{error}</p>}
+        <Button type="submit" disabled={pending} className="mt-2 h-11 w-full gap-2">
           {pending ? <>Signing in… <LoaderCircle className="motion-safe:animate-spin" aria-hidden /></> : <>Sign in <ArrowRight aria-hidden /></>}
         </Button>
       </form>
-    </>
+    </div>
   );
 }
