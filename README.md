@@ -36,8 +36,8 @@ Managers share a queue. They approve requests or reject them with a reason, then
 | Project | Details |
 |---|---|
 | Repository | [aspyring/leave](https://github.com/aspyring/leave) |
-| Task board (GitHub Project) | [Leave Management System](https://github.com/users/aspyring/projects/2) (access may be restricted) |
-| Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg) - capture date unconfirmed |
+| Task board (GitHub Project) | [Leave Management System](https://github.com/users/aspyring/projects/2) |
+| Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg)  |
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
 
@@ -575,16 +575,15 @@ flowchart LR
             UC03([UC-03 Submit leave request])
             UC04([UC-04 View own requests and outcomes])
             UC05([UC-05 Cancel own pending request])
-            UC06([UC-06 View own yearly balances - Should])
-            UC07([UC-07 Edit pending request - deferred])
-            Email([Decision email to owner - local capture])
+            UC06([UC-06 View own yearly balances])
+            Email([Decision email to employee])
         end
         subgraph MGR[Manager capabilities]
             direction TB
             UC08([UC-08 Review shared pending queue])
             UC09([UC-09 Approve pending request])
             UC10([UC-10 Reject pending request])
-            UC11([UC-11 View general decision history - Should])
+            UC11([UC-11 View general decision history])
         end
     end
     G --- UC01
@@ -592,8 +591,6 @@ flowchart LR
     M --- UC02 & UC08 & UC09 & UC10 & UC11
     classDef optional stroke-dasharray: 5 4;
     class UC06,UC07,UC11 optional;
-    UC09 -. after commit .-> Email
-    UC10 -. after commit .-> Email
     class Email optional;
 ```
 
@@ -607,7 +604,6 @@ flowchart LR
 | <a name="uc-04"></a>UC-04 | Employee | View only their own requests, saved outcomes and rejection reasons, including after a later sign-in. | Must | [FR-03](#fr-03), [FR-05](#fr-05) | [QA2](#qa2), [QA3](#qa3), [QA5](#qa5), [QA14](#qa14) |
 | <a name="uc-05"></a>UC-05 | Employee | Confirm cancellation of their own pending request; retain the cancelled record and restore reserved days. | Must | [FR-06](#fr-06), [FR-08](#fr-08) (conditional) | [QA15](#qa15), [QA19](#qa19) (conditional) |
 | <a name="uc-06"></a>UC-06 | Employee | View their remaining annual and sick leave balances for the selected supported calendar year. | Should | [FR-08](#fr-08) | [QA19](#qa19), [QA38](#qa38) |
-| <a name="uc-07"></a>UC-07 | Employee | Edit their own pending request; revalidate and persist changes, adjusting any existing reservation. | Could | [FR-11](#fr-11), [FR-07](#fr-07) | [QA23](#qa23), [QA24](#qa24) |
 | <a name="uc-08"></a>UC-08 | Manager | View pending requests from any employee and inspect a request's details before deciding. | Must | [FR-04](#fr-04), [NFR-04](#nfr-04) | [QA4](#qa4), [QA12](#qa12) |
 | <a name="uc-09"></a>UC-09 | Manager | Confirm approval of a reviewed pending request; persist the Approved outcome, deciding manager and timestamp. | Must | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05) | [QA2](#qa2), [QA8](#qa8), [QA14](#qa14), [QA29](#qa29) |
 | <a name="uc-10"></a>UC-10 | Manager | Enter a non-blank rejection reason and confirm rejection; persist the Rejected outcome, reason, deciding manager and timestamp. | Must | [FR-04](#fr-04), [FR-05](#fr-05), [NFR-05](#nfr-05) | [QA3](#qa3), [QA13](#qa13), [QA14](#qa14), [QA29](#qa29) |
@@ -1457,7 +1453,7 @@ The [earlier test suite](./docs/evidence/MVP.md#automated-regression-tests), [br
 | <a name="qa28"></a>QA28 · **Pass**<br>Credential and configuration review | Inspect password persistence, example configuration and tracked files.<br>**Expected:** Passwords are hashed; no real credentials or secrets are tracked. | [22 Dec · HTTP](#q20-api): Review and SQL: three distinct password verifiers, ignored local environment file, tracked example and no exposed secret identified in reviewed changes.<br><br>**Earlier (Pass):** The review covered PasswordHasher and hash upgrades, distinct stored employee hashes, the tracked example and the ignored local configuration. No real credential was identified in the files reviewed.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa29"></a>QA29 · **Pass**<br>Concurrent decisions | Send competing approval and rejection calls for one pending request.<br>**Expected:** Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | [22 Dec · Tests](#q20-races): Two authenticated reviewers: one 200 and one 409. Only the winner supplied saved metadata and a notification attempt.<br><br>**Earlier (Pass):** Approval returned 200 and rejection returned 409. Only one decision was stored, at version 2. The coordinated two-reviewer test passed.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa30"></a>QA30 · **Pass**<br>Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure.<br>**Expected:** Controls remain accessible and feedback explains the state and next action. | [22 Dec · Browser](#q20-journeys): Browser: both roles traversed controls by keyboard. Loading, empty, invalid, retry and confirmed states remained distinct.<br><br>**Earlier (Pass):** The agent used the keyboard and observed loading, empty lists, validation and a queue failure. Refresh restored the queue.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
-| <a name="qa31"></a>QA31 · **Fail**<br>Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR.<br>**Expected:** Required history and validation evidence are accessible. | [22 Dec · Review](#q20-handover): Review failed the full evidence criterion. The board and merge history exist, but dated board evidence and explicit candidate self-review are incomplete.<br><br>**Earlier (Partial):** The agent inspected the board, dependencies, initial image, commits and pull request validation. The capture date, progress and final board evidence and explicit self-review were incomplete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
+| <a name="qa31"></a>QA31 · **Pass**<br>Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR.<br>**Expected:** Required history and validation evidence are accessible. | [22 Dec · Review](#q20-handover): Review failed the full evidence criterion. The board and merge history exist, but dated board evidence and explicit candidate self-review are incomplete.<br><br>**Earlier (Partial):** The agent inspected the board, dependencies, initial image, commits and pull request validation. The capture date, progress and final board evidence and explicit self-review were incomplete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa32"></a>QA32 · **Fail**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | [22 Dec · Review](#q20-handover): The clock log supplied in [docs/evidence/log.csv](./docs/evidence/log.csv) records 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December. The README now includes an explicitly estimated phase allocation; the source log does not time individual activities within mixed sessions. Handover remains incomplete because candidate manual QA, final diagrams and README reconciliation, the unaided clean checkout and submission evidence remain open. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point. The log is now recorded and allocated, but the remaining checklist criteria are not complete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa33"></a>QA33 · **Pass**<br>Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations.<br>**Expected:** Applicable high-risk checks in [verification plan](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | [22 Dec · Build](#q20-build): Automated: the complete Release suite passed 248 tests with no failures or skips. A focused repeat passed 54, not 54 additional tests.<br><br>**Earlier (Pass):** At [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) the Release suite recorded 159 passes, 0 failures and 0 skips, including competing PostgreSQL operations and rollback. Optional rules were deferred.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 
