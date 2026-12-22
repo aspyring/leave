@@ -4,7 +4,7 @@
 
 ## Upgrading an existing database
 
-Startup applies migrations automatically. The following procedure is for that later, approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume.
+Startup applies migrations automatically. The following procedure is for an approved upgrade, not a prerequisite for a fresh installation. Keep the existing project name, configuration and volume.
 
 1. Confirm the intended Compose project and database service with `docker compose ps`. Stop the old frontend, backend and any other writers. Leave only PostgreSQL running. Older writers can reserve the wrong duration.
 2. Make a private backup outside the repository. Use the actual configured database and role; the commands below use the documented defaults. Stop on any command failure. Use a new path each time. The archive contains credentials in hashed form and private leave records, so do not commit it or post its contents.

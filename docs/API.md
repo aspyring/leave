@@ -6,11 +6,11 @@
 
 ## Authentication API
 
-The examples use the default local ports. The API checks authentication (who the caller is) separately from authorisation (what the caller may do).
+The examples use the default local ports.
 
 | Endpoint | Access and result |
 |---|---|
-| `POST /api/auth/login` | Guests submit `email` and `password` as JavaScript Object Notation (JSON). CSRF checks still apply. Success returns public account details and sets the cookie. Invalid credentials produce a generic 401. |
+| `POST /api/auth/login` | Guests submit `email` and `password` as JSON. CSRF checks still apply. Success returns public account details and sets the cookie. Invalid credentials produce a generic 401. |
 | `GET /api/auth/me` | The API uses the verified account ID to read `id`, `displayName`, `email` and `role` from the database. It returns 401 if the session is missing or invalid, the account no longer exists or its role has changed. |
 | `POST /api/auth/logout` | Authenticated and CSRF-protected. Deletes the matching cookie and returns 204. An expired session returns 401; the frontend clears its local state on 401, and does not treat a 403 or network failure as confirmed logout. |
 
@@ -18,15 +18,15 @@ The examples use the default local ports. The API checks authentication (who the
 
 The API normalises the email address but preserves spaces in the password. It verifies the stored hash with `PasswordHasher` and upgrades supported older hashes after successful verification. Errors use ProblemDetails with a trace ID. Logs record outcomes rather than credentials or request bodies.
 
-**Session lifetime.** The API signs the JWT using HS256 (a shared-key signature) and sends it only in the host-only `leave_auth` cookie. The cookie uses HttpOnly, SameSite=Lax and Path=/api. The API rejects the token at its 60-minute expiry (`exp`) without a grace period. It does not accept a bearer token in a header. Responses use `Cache-Control: no-store` to prevent caching.
+**Session lifetime.** The API signs the JWT using HS256 and sends it only in the host-only `leave_auth` cookie. The cookie uses HttpOnly, SameSite=Lax and Path=/api. The API rejects the token at its 60-minute expiry (`exp`) without a grace period. It does not accept a bearer token in a header. Responses use `Cache-Control: no-store` to prevent caching.
 
-**Request checks, in order.** The browser calls the API directly with `credentials: "include"`. A trusted preflight does not require authentication. For unsafe methods (those that can change state), the API checks:
+**Request checks, in order.** The browser calls the API directly with `credentials: "include"`. A trusted preflight does not require authentication. For unsafe methods, the API checks:
 
 1. Does the request contain the exact configured `Origin` and `X-CSRF-Protection: 1`? A missing or invalid value returns 403.
 2. If the endpoint is protected, is the session valid? Missing authentication returns 401.
 3. Does the role permit the action? An insufficient role returns 403.
 
-Add new methods explicitly to the CORS allowlist as endpoints are introduced. Keep the unsafe-method check in place.
+The local assessment profile allows loopback HTTP. The default policy requires HTTPS and Secure cookies. See [authentication risks](../README.md#k3).
 
 **Direct API check (PowerShell at default ports):** Use a disposable in-memory cookie jar. The example ends by signing out. For the leave checks below, pause after the current-user request or sign in again. Substitute the configured frontend origin and the local demo password if overridden.
 
@@ -124,3 +124,17 @@ The service saves once, using one database context and one Read Committed transa
 The result uses the employee request response shape. Every decision stores the manager ID from the validated subject, the same UTC instant for `decidedAt` and `updatedAt`, the reason only for rejection, and version + 1. The owner's existing list/detail reads return the saved outcome. [#16](https://github.com/aspyring/leave/issues/16) originally showed a temporary receipt. The manager now sees a short notification and can reopen the outcome in [Decision history](evidence/Extensions.md#manager-history-verification). See [both roles](evidence/Implementation.md#issue-16-decision-metadata-verification). [R14](../README.md#r14), [D39](../README.md#d39) and the existing database checks require persistence **with** the decision, not in a later write.
 
 **Manual check:** Use the isolated setup above with distinct sessions. Submit as each employee, inspect both queue details as manager, then send the two different actions using the corresponding versions. Try a blank reason, a stale version, an employee decision and a repeat decision. Compare the saved fields in PostgreSQL with each owner's list/detail after fresh sign-in and again after a non-destructive restart. See [#10 evidence](evidence/Implementation.md#issue-10-manager-endpoint-verification).
+
+## Proposed DTO boundaries
+
+The following are illustrative contracts, not final API signatures. Never serialise `User.PasswordHash`, navigation graphs or internal token material in ordinary responses.
+
+| DTO | Proposed fields and purpose |
+|---|---|
+| `SignInRequest` | Email and password; validate on server, never log credentials. |
+| `CurrentUserResponse` | Id, display name, email, role; no password hash or JWT. JWT issuance remains inside ASP.NET Core; the JWT is sent only in the HttpOnly cookie, not in the JSON DTO. |
+| `CreateLeaveRequest` / `EditLeaveRequest` | Leave type code, start date, end date and optional day part on creation. Editing is not implemented. Owner, calculated duration, state and timestamps are server-controlled. |
+| `ApproveLeaveRequest` / `RejectLeaveRequest` | Reviewed version; rejection additionally requires non-blank reason. Manager identity and decision timestamp are server-controlled. |
+| `CancelLeaveRequest` | Reviewed version only. Employee identity, status and UTC timestamp are server-controlled. |
+| `LeaveRequestResponse` | Request id, type, dates, day part, duration, status, timestamps, final decision metadata and version. Manager-facing response may include employee identity; employee responses are restricted to owned requests. |
+| `LeaveBalanceResponse` | Leave type, calendar year, allocated days and remaining days for the authenticated employee. |

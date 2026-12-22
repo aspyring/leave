@@ -41,15 +41,17 @@ Managers share a queue. They approve requests or reject them with a reason, then
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
 
-**Assessment status:** The [final regression](#qa20-final) found no outstanding application defect. [Delivery and handover evidence](#q20-handover) remains incomplete. See [candidate checks](#candidate-performed-manual-qa) and [submission readiness](#submission-readiness).
+**Assessment status:** The [final regression](#qa20-final) found no outstanding application defect. I confirmed [D1](#d1)–[D63](#d63). [Delivery and handover evidence](#q20-handover) remains incomplete. See [candidate checks](#candidate-performed-manual-qa) and [submission readiness](#submission-readiness).
 
 ## 2. Setup guide
+
+<a name="prerequisites"></a>
 
 Use Git and Docker with Linux containers and Compose v2 or v5. The [verified Windows setup](./docs/evidence/Setup.md#infrastructure-verification) used Docker Desktop **4.102.0**, Engine **29.10.1** and Compose **v5.8.1**. The stack runs ASP.NET Core 10.0.15, Next.js 16.5.3, React 19.3.1, PostgreSQL 18.7 and Mailpit 1.35.1. Only host checks need the .NET SDK 10.0.404 and Node.js 24.13.0.
 
 **Existing installation?** Startup applies migrations. Follow the [backup, restore and reconciliation procedure](./docs/Database-upgrade.md#upgrading-an-existing-database) before upgrading. For a fresh checkout, start below.
 
-<a name="prerequisites"></a><a name="clone-and-configure"></a><a name="step-1"></a>
+<a name="clone-and-configure"></a><a name="step-1"></a>
 
 ### Step 1. Clone the repository
 
@@ -138,7 +140,7 @@ Use dummy data only. The inbox is shared and local, not external delivery. Keep 
 
 ### Step 7. Run the tests
 
-The [final regression](#q20-build) records the locked Release checks and counts. Use only the [isolated fixture](#q20-journeys) for the mutating browser run. The [load exercise](#q20-performance) requires a different empty stack.
+Run the commands below from the repository root. For browser tests that change data, use the [isolated journey fixture](./docs/evidence/qa20/Reproduction.md#browser-runs). The [load exercise](./docs/evidence/qa20/Reproduction.md#performance-fixture-and-timing) needs a separate empty stack.
 
 For the browser checks, see [running the accessibility regression](./docs/evidence/Accessibility.md#running-the-accessibility-regression). The optional browser harness targets an isolated installation, not the default development ports.
 
@@ -392,10 +394,11 @@ These requirements define the planned scope, not completed functionality. The as
 
 - Employee-specific manager leave history remains a [future idea](#idea-02). [Decision email](#fr-13) is local capture only. General manager decision history implements [FR-10](#fr-10) (Should). Deployment, a separate mobile experience and a custom design system are not required by the brief.
 - The [assessment allocations](#a1) have a dated statutory reference. The [calendar](./docs/Public-holidays.md#mauritius-public-holidays) records dated notices and the outstanding moon-sighting qualification ([A3](#a3)).
-- Supported major versions are confirmed in [D24](#d24); the plan required compatible patch versions and Docker image tags to be verified and pinned during initialisation (see [QA41](#qa41)). Concurrency and date/time conventions are confirmed in [D21](#d21), [D22](#d22) and [D23](#d23). Zero-working-day and cross-year requests are rejected ([D19](#d19)–[D20](#d20)). Allocations and holiday coverage both apply to 2026 and 2027.
-- **Allocation coverage:** Only years with seeded allocations have a balance available (2026 and 2027 only, under [D50](#d50)); requests without an allocation must not be silently accepted or invent an allocation. Existing feature priorities remain unchanged.
-The [test commands](#tests) and [measured workload](#q20-performance) record the verification approach used.
+- **Versions and dates.** [D24](#d24) sets the major versions; [QA41](#qa41) records build checks. [D19](#d19)–[D23](#d23) cover validation, concurrency and business dates.
+- **Coverage.** Allocations and holidays cover 2026 and 2027. The API does not assume an entitlement outside those years ([D50](#d50)).
+- The [test commands](#tests) and [measured workload](#q20-performance) record the verification approach used.
 - Local performance targets are confirmed as Should-have in [NFR-11](#nfr-11); they are not a production service-level agreement. No availability percentage is specified.
+
 See [changes to the plan](#16-changes-to-the-plan) for departures from this baseline.
 
 <a name="36-risks"></a>
@@ -553,7 +556,7 @@ I removed the state diagram in [#4](https://github.com/aspyring/leave/issues/4#e
 
 ### 12.1 Use case diagram
 
-The diagram describes externally visible user goals and the system boundary, not the order of screens or internal processing. Three actors appear outside the boundary: Guest (unauthenticated user), authenticated Employee and authenticated Manager. Guest represents an authentication state, not a stored user role. Solid lines denote associations, not workflow transitions. Unmarked use cases are Must-have; dashed outlines and explicit priority labels identify optional capabilities. The model uses Mermaid as a GitHub-friendly approximation of a Unified Modeling Language (UML) use case diagram.
+The three actors represent access to the application. Guest is a sign-in state, not a stored role. Solid lines connect actors to goals. Dashed outlines mark original options: yearly balances and shared history shipped, but editing did not.
 
 ```mermaid
 flowchart LR
@@ -573,7 +576,7 @@ flowchart LR
             UC04([UC-04 View own requests and outcomes])
             UC05([UC-05 Cancel own pending request])
             UC06([UC-06 View own yearly balances - Should])
-            UC07([UC-07 Edit own pending request - Could])
+            UC07([UC-07 Edit pending request - deferred])
             Email([Decision email to owner - local capture])
         end
         subgraph MGR[Manager capabilities]
@@ -614,12 +617,12 @@ flowchart LR
 
 - [UC-01](#uc-01) (sign in) is accessible without an authenticated session. Guests can open the login page and submit credentials; valid credentials establish a session and determine the dashboard from the stored Employee or Manager role. Invalid credentials leave the user unauthenticated. No Guest role is stored in the database. [UC-02](#uc-02) (sign out) is available to authenticated employees and managers; signing out or session expiry returns the browser to the unauthenticated state. See [FR-01](#fr-01), [QA6](#qa6), [QA10](#qa10) and [QA34](#qa34).
 - All protected use cases require a valid authenticated session; the API enforces role and ownership independently of the UI ([NFR-04](#nfr-04)). Guests cannot access protected pages or API resources. A valid session is a precondition, not an action repeated inside every use case. Managers cannot submit leave or edit/cancel an employee's request; employees cannot review the manager queue, decide requests or view another employee's records.
-- Submission and editing apply the date, overlap and working-day rules in [FR-07](#fr-07). [FR-09](#fr-09) (public holiday exclusion; Should) is part of the automatic day calculation, and [FR-12](#fr-12) (half days; Could) is a request-form option, not an independent user goal. Editing remains conditional on [FR-11](#fr-11). Balance validation, reservation and restoration are internal behaviour of the relevant use cases under [FR-08](#fr-08).
+- Submission and the original editing proposal use the date, overlap and working-day rules in [FR-07](#fr-07). [FR-09](#fr-09) (public holiday exclusion; Should) is part of the automatic day calculation, and [FR-12](#fr-12) (half days; Could) is a request-form option, not an independent user goal. [FR-11](#fr-11) is historical under [D63](#d63). Balance validation, reservation and restoration are internal behaviour of the relevant use cases under [FR-08](#fr-08).
 - Approval and rejection are distinct user goals. Rejection reason and decision metadata are mandatory parts of the corresponding successful decision, not standalone use cases. Decisions, cancellation and edits are permitted only while Pending; request versions, transactions and employee-level locks protect state and integrity ([NFR-05](#nfr-05)). A stale decision requires a fresh review. Terminal outcomes remain final.
 - The UI provides confirmation dialogs for terminal actions, inline validation, loading/empty states and persistent errors as specified in [NFR-06](#nfr-06). A failed action does not imply a saved change.
 - [IDEA-01](#idea-01) was added as [FR-13](#fr-13) on 21 December. The dashed links show optional post-commit capture, not a prerequisite for [UC-09](#uc-09) or [UC-10](#uc-10). [Employee-specific history](#idea-02) remains outside this diagram.
 
-Keep this model consistent with the [requirements](#8-requirements), [journey](#14-ui-and-user-journey) and [QA record](#19-qa-record). The use case model was reviewed before ER design; see the QA record for executed checks. Update the model if optional scope is deferred or the shipped implementation differs.
+The use case review preceded the ER design. Compare the [delivered screens](#14-ui-and-user-journey) with the [scenario results](#19-qa-record).
 
 <a name="132-entity-relationship-diagram"></a>
 
@@ -692,7 +695,7 @@ All fields shown are required except the three decision-related fields explicitl
 
 Generated bigint IDs, email sign-in, the separate leave-type lookup, final decision fields on the request, and stored allocation/remaining values are confirmed design choices (see [D37](#d37)–[D40](#d40)). The [EF Core mapping](./backend/Data/AppDbContext.cs) uses the approved composite key. See the [PostgreSQL checks](./docs/evidence/Extensions.md#leave-balance-verification).
 
-Normalise email consistently before storage and lookup (for the proposed dummy accounts, trim and use invariant lowercase); never expose password hashes through API DTOs. No plaintext credentials, JWTs or Guest records are stored.
+Sign-in trims the email and converts it to invariant lowercase. The database stores password hashes, not plaintext credentials or session tokens.
 
 #### Relationships and cardinalities
 
@@ -704,46 +707,32 @@ Normalise email consistently before storage and lookup (for the proposed dummy a
 | User owns balance | Each balance has exactly one employee owner; an employee can have zero or many balance rows across types and years. |
 | Leave type classifies balance | Each balance has exactly one type; a type can classify zero or many balance rows. |
 
-A foreign key confirms that the referenced user exists. It cannot tell whether that user is an employee or a manager, so the backend checks the role. There is no manager-to-employee assignment: managers share the queue. Restrict deletion of referenced users and types; no user, type or request deletion workflow is in scope.
+The API checks the owner and deciding manager’s roles. There are no reporting lines or deletion workflows. PostgreSQL restricts deletion of referenced users and leave types.
 
 #### Integrity constraints and indexes
 
-| Area | Proposed enforcement | Representative QA |
+| Area | Enforcement and implementation notes | Representative QA |
 |---|---|---|
 | Accounts and references | Primary keys, unique canonical email, required fields, role check; foreign keys from requests and balances to users/types, with restrictive deletion; API enforces roles and ownership. | [QA4](#qa4), [QA5](#qa5), [QA10](#qa10), [QA11](#qa11), [QA27](#qa27), [QA28](#qa28) |
 | Request dates and duration | Database checks: end date is not before start date, dates share a year, duration is positive and in 0.5-day increments; `day_part` in `FullDay`, `Morning`, `Afternoon`. A half day has identical dates and duration 0.5; full-day duration is a whole number. API computes working days, rejects past start and zero working days, and validates holiday coverage. Both halves require one working date. | [QA7](#qa7), [QA16](#qa16), [QA18](#qa18), [QA21](#qa21), [QA22](#qa22), [QA25](#qa25), [QA36](#qa36), [QA37](#qa37), [QA40](#qa40) |
 | Decision consistency | Status check permits `Pending`, `Approved`, `Rejected`, `Cancelled`. Approved/Rejected require both decision fields; Pending/Cancelled require both to be null. Only Rejected has a non-blank rejection reason; other statuses have null reason. API enforces allowed transitions, manager role and immutable terminal outcomes. | [QA2](#qa2), [QA3](#qa3), [QA8](#qa8), [QA13](#qa13), [QA14](#qa14), [QA15](#qa15), [QA29](#qa29) |
 | Balance integrity | Composite primary key prevents duplicate employee/type/year allocations. Check allocated and remaining values are non-negative half-day increments and remaining does not exceed allocated. Supported years are 2026/2027; seed only employees. API coordinates reservation and restoration. | [QA19](#qa19), [QA20](#qa20), [QA27](#qa27), [QA38](#qa38) |
 | Concurrency and active overlaps | Version starts at 1 and remains positive; increment after successful mutations. Service obtains the employee row lock before querying authoritative state, checking overlaps and modifying records in one transaction. Stale manager versions return 409. | [QA17](#qa17), [QA20](#qa20), [QA24](#qa24), [QA25](#qa25), [QA29](#qa29), [QA39](#qa39) |
-| Read paths | Propose indexes on requests `(employee_id, status, start_date, end_date)` for overlap queries, `(employee_id, created_at)` for own history, `(status, created_at)` for manager queue and `(status, decided_at)` for decided history if delivered. Index deciding-manager FK if useful. Primary/unique keys already index balances, holiday dates, type codes and email. Review query plans before adding further indexes. | [QA12](#qa12), [QA43](#qa43) (conditional performance) |
-
-Enforce the database checks through migrations and test the constraints against actual PostgreSQL; use the existing linked QA scenarios and the planned integration suite, not an in-memory substitute. The API remains responsible for cross-row and time-dependent rules. Static checks cannot alone prove a valid state transition, an overlap-free request, or correct available balance.
+| Read paths | Request indexes cover `(employee_id, status, start_date, end_date)`, `(employee_id, created_at)`, `(status, created_at)`, `decided_by_id` and `leave_type_code`. The proposed `(status, decided_at)` history index was not added. | [QA12](#qa12), [QA43](#qa43) (conditional performance) |
 
 #### Balance and decision persistence
 
-**Implemented balances.** With [FR-08](#fr-08) enabled, reserve the calculated duration at creation, leave the reservation unchanged on approval, and restore it exactly once on rejection or cancellation.
+The [initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) reconstructs missing rows from saved usage and checks existing rows without resetting them ([D51](#d51), [D52](#d52)). For example, eight Annual days already used leave 14 of 22. On restart, the comparison is against 14, not 14 minus eight. See the [upgrade checks](./docs/Database-upgrade.md) and [balance invariant](#rules-in-force).
 
-If [editing](#fr-11) is implemented, a pending edit must release the previous reservation and apply the new reservation (including a different type or year) atomically, after validation; a failed edit rolls back everything. The original request is excluded from its own overlap check. No reservation ledger is needed for the agreed scope.
+A request holds at most one decision. Cancelled rows remain in the employee’s history, but `updated_at` is not a separate cancellation audit trail. Decimal columns already supported half days. Calendar changes never reprice saved requests ([D54](#d54)).
 
-The calculation must always satisfy `remaining_days = allocated_days - sum(days_taken of matching Pending or Approved requests)` for each employee, leave type and requested year. Use `start_date`, not the submission timestamp, because a December submission can reserve leave in January. Rejected and Cancelled requests remain in history but do not consume days.
-
-The [initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) locks the employee record, which exists even when the balance does not. It calculates usage from saved durations and inserts only missing rows. For example, eight days already used leave 14 of 22 Annual days. A restart compares 14 with 22 minus eight, rather than subtracting eight again from 14. The [read-only report](./docs/balance-preflight.sql) identifies conflicting records before an upgrade.
-
-If a supported row is missing during a write, the same calculation runs before changing the request. A Pending request is therefore still counted when the service reconstructs a balance for cancellation. Restoring its original duration then releases it exactly once. Database constraints prevent out-of-range totals; the service checks the relationship with requests. A mismatch fails the operation instead of rewriting the balance.
-
-**Overlap** ([D41](#d41)): compare inclusive calendar ranges for the same employee, across all types, in Pending or Approved status; two single-day half requests on the same date conflict only when their half-day periods match, and a full day conflicts with either half. Even intersecting ranges that share only a non-working day conflict; working-day exclusions affect the duration, not the date-range conflict rule. A working-time-only overlap policy was considered but not selected.
-
-**Decisions.** Store the final manager, timestamp and rejection reason (if applicable) directly on the request. There is at most one decision; general decision history reads Approved/Rejected rows. Keep Cancelled rows for the employee's own history. `updated_at` records the latest mutation, not a separate cancellation audit trail. No separate decisions, audit events, session, role or team tables are necessary for the current fixed-role, JWT-based scope. Full edit history and per-employee manager history are not being introduced.
-
-The balance service restores the saved duration, not a new calculation. Holiday exclusions never reprice old reservations ([D54](#d54)). The existing decimal columns also hold half-day charges and balances without a migration.
-
-**Approval and implementation boundary:** the candidate confirmed generated bigint IDs, email login, a separate leave-type reference table, decision metadata on the request, stored allocated and remaining days, and inclusive calendar-range overlap checks. The original design review did not execute migrations. The [later checks](./docs/evidence/Extensions.md#leave-balance-verification) cover the mapping and migration in PostgreSQL.
+**Original edit design, not delivered.** [FR-11](#fr-11) would exclude the request from its own overlap check and transfer the reservation atomically, even across leave types or years. Failure would preserve the original request and reservation ([D63](#d63)).
 
 <a name="133-class-diagram"></a>
 
 ### 12.3 Class diagram
 
-**Logical class model - candidate-approved boundaries ([D42](#d42)–[D45](#d45)).** This is a design view of the ASP.NET Core backend, not an inventory of implemented classes. It follows [D26](#d26), the approved [ER model](#122-entity-relationship-diagram), and the [use case traceability](#use-case-traceability). Controller/service boundaries are confirmed; exact class and operation names, signatures and endpoints remain implementation details. No additional tables or functional requirements are introduced.
+The approved boundaries ([D42](#d42)–[D45](#d45)) separate HTTP handling, leave rules and storage. The diagrams show selected operations and dependencies, not every parameter or framework service. The planned `EditRequest` and `EditAsync` operations have no implementation ([D63](#d63)).
 
 #### Backend class relationships
 
@@ -753,14 +742,13 @@ classDiagram
     class AuthController {
         +SignIn()
         +GetCurrentUser()
-        +SignOut()
+        +LogOut()
     }
     class EmployeeLeaveController {
         +CreateRequest()
         +ListOwnRequests()
         +GetOwnRequest()
         +CancelRequest()
-        +EditRequest()
         +GetOwnBalances()
         +GetPublicHolidays()
     }
@@ -772,13 +760,13 @@ classDiagram
         +ListHistory()
     }
     class AuthService {
-        +Authenticate()
-        +GetCurrentUser()
+        +AuthenticateAsync()
+        +GetCurrentUserAsync()
     }
     class JwtTokenService {
-        +IssueToken()
+        +Issue()
     }
-    class PasswordHasher~User~ {
+    class IPasswordHasher~User~ {
         +VerifyHashedPassword()
     }
     class LeaveRequestService {
@@ -787,10 +775,10 @@ classDiagram
         +ListOwnAsync()
         +GetOwnAsync()
         +CancelAsync()
-        +EditAsync()
         +ListPendingAsync()
         +GetForManagerAsync()
         +DecideAsync()
+        +IsCurrentManagerAsync()
         +ListHistoryAsync()
     }
     class LeaveCalculator {
@@ -815,8 +803,8 @@ classDiagram
         +PublicHolidays
     }
     AuthController ..> AuthService
-    AuthService ..> JwtTokenService
-    AuthService ..> PasswordHasher
+    AuthController ..> JwtTokenService
+    AuthService ..> IPasswordHasher
     AuthService ..> AppDbContext
     JwtTokenService ..> TimeProvider
     EmployeeLeaveController ..> LeaveRequestService
@@ -834,7 +822,7 @@ classDiagram
     LeaveBalanceService ..> AppDbContext
 ```
 
-`LeaveBalanceService` and its controller operation implement [FR-08](#fr-08). `EditRequest`/`EditAsync` are conditional on [FR-11](#fr-11). `ListHistory`/`ListHistoryAsync` implement [FR-10](#fr-10). The calendar read and submission share [FR-09](#fr-09) validation. The same calculation supplies the working-date check for [FR-12](#fr-12). Dependencies are shown with dashed arrows; they are not ownership or inheritance relationships. `PasswordHasher<User>` and `TimeProvider` are framework types, not custom implementations. The authentication controller's sign-out operation represents the session boundary; ASP.NET Core clears the matching cookie directly as confirmed in [D47](#d47). No JWT revocation or server-side session table is implied.
+The [authentication controller](./backend/Controllers/AuthController.cs) calls the token service after credential verification. The [manager controller](./backend/Controllers/ManagerLeaveController.cs) calls the notification service only after a successful decision. The [employee controller](./backend/Controllers/EmployeeLeaveController.cs) exposes the balance and calendar reads alongside request operations.
 
 #### Domain entity classes
 
@@ -902,35 +890,21 @@ This entity view maps one-to-one to the ER model; the two User associations have
 | `TimeProvider` and business-date conversion | Inject time for deterministic testing; compute the Mauritius business date and UTC timestamps. | [QA16](#qa16), [QA40](#qa40) |
 | ASP.NET Core authorisation, JWT middleware, exception handling and `ILogger` | Cross-cutting role policies, token validation, ProblemDetails, safe correlation and structured logging. No separate class or library required merely to wrap built-in functionality. | [QA4](#qa4), [QA6](#qa6), [QA35](#qa35), [QA45](#qa45) |
 
-#### Proposed DTO boundaries
+<a name="proposed-dto-boundaries"></a>
 
-DTOs are separate from EF entities. The following are illustrative contracts, not final API signatures. Never serialise `User.PasswordHash`, navigation graphs or internal token material in ordinary responses.
+#### Request and response boundaries
 
-| DTO | Proposed fields and purpose |
-|---|---|
-| `SignInRequest` | Email and password; validate on server, never log credentials. |
-| `CurrentUserResponse` | Id, display name, email, role; no password hash or JWT. JWT issuance remains inside ASP.NET Core; the JWT is sent only in the HttpOnly cookie, not in the JSON DTO. |
-| `CreateLeaveRequest` / `EditLeaveRequest` | Leave type code, start date, end date and optional day part on creation. Editing is not implemented. Owner, calculated duration, state and timestamps are server-controlled. |
-| `ApproveLeaveRequest` / `RejectLeaveRequest` | Reviewed version; rejection additionally requires non-blank reason. Manager identity and decision timestamp are server-controlled. |
-| `CancelLeaveRequest` | Reviewed version only. Employee identity, status and UTC timestamp are server-controlled. |
-| `LeaveRequestResponse` | Request id, type, dates, day part, duration, status, timestamps, final decision metadata and version. Manager-facing response may include employee identity; employee responses are restricted to owned requests. |
-| `LeaveBalanceResponse` | Leave type, calendar year, allocated days and remaining days for the authenticated employee. |
+The original [contract proposals](./docs/API.md#proposed-dto-boundaries) predate the [delivered contracts](./backend/Leave/LeaveContracts.cs). Employee responses omit other employees’ details. Manager review and history use separate response types; neither accepts a browser-supplied manager identity.
 
 #### Transaction and dependency boundaries
 
-- Controllers handle HTTP and authorisation policies; services enforce ownership, business rules and atomic transitions. Keep `AppDbContext` scoped per request and use the same instance/transaction across request and balance changes. Do not create a generic repository layer just to wrap EF Core.
-- For any leave mutation, identify the target employee from authenticated identity or an authorised request lookup, acquire that employee's row lock inside the transaction, then re-read authoritative request/balance state before checking transitions, versions, overlap and availability. Never rely on a pre-lock snapshot. A failed mutation rolls back all changes. Increment version on each successful mutation; manager decisions require the reviewed version and stale decisions return 409.
-- Calendar overlap uses the approved inclusive-range interpretation ([D41](#d41)), not the set of counted working days. Only active Pending/Approved requests block overlap; opposite single-day halves remain compatible. Day-count calculation is independent of overlap detection.
-- Confirmed service separation ([D42](#d42)–[D45](#d45)): keep a single request service for both roles and a small pure calculator; use the shared scoped balance helper for availability and reservations. The balance helper never owns a second transaction.
-- Authenticated identity comes from validated JWT claims; Next.js remains a presentation-only frontend; the browser calls ASP.NET Core directly. See the approved cookie and CSRF flow in [12.4](#124-data-flow-diagram). Authentication middleware, exception handling and logging remain cross-cutting rather than business entities.
-
-**Implementation boundary:** the [balance service](./backend/Leave/LeaveBalanceService.cs) is implemented. The MVP uses separate controllers, one shared request service, a calculator with no database dependencies and direct EF Core access. The helper stages changes on the same scoped context. Only the request service saves and commits a request mutation. The [startup initialiser](./backend/Leave/LeaveBalanceInitialiser.cs) owns its separate per-employee transactions. The authentication classes and DTOs are delivered as described in the [API setup](./docs/API.md#authentication-api) and [issue #8 verification](./docs/evidence/Implementation.md#issue-8-authentication-verification). The shared service now handles [employee create/list/detail/cancel](./docs/API.md#employee-requests-api) and [manager pending review and decisions](./docs/API.md#manager-requests-api). The same service reads [shared decisions](#fr-10). Editing is historical design only ([D63](#d63)).
+The [request service](./backend/Leave/LeaveRequestService.cs) owns the transaction and commit. The [balance helper](./backend/Leave/LeaveBalanceService.cs) stages changes on the same scoped context. Startup initialisation uses separate per-employee transactions. See [R18](#r18) and [R19](#r19) for the locking and version rules, [D41](#d41) for overlap and [QA39](#qa39) for competing submissions.
 
 <a name="134-data-flow-diagram"></a>
 
 ### 12.4 Data flow diagram
 
-**Approved logical data flow - candidate confirmed [D46](#d46)–[D49](#d49).** The diagrams describe movement of data, not a state diagram or an API route inventory. They follow the [use case model](#121-use-case-diagram), [ER model](#122-entity-relationship-diagram) and approved [class model](#123-class-diagram). Existing requirements and feature priorities remain unchanged. The transport/security choices below refine [D11](#d11), [D15](#d15)–[D17](#d17) and are confirmed in [D46](#d46)–[D49](#d49).
+The original transport decisions ([D46](#d46)–[D49](#d49)) still apply. The flows now show delivered history and post-commit notification. [F5](#f5) retains the conditional edit proposal for comparison.
 
 #### Context diagram (level 0)
 
@@ -944,8 +918,8 @@ flowchart LR
     P -->|Sign-in result and session| G
     E -->|Own request inputs and queries| P
     P -->|Own requests, outcomes and yearly balances| E
-    M -->|Queue queries and reviewed decisions| P
-    P -->|Request details and decision results| M
+    M -->|Queue and history queries and reviewed decisions| P
+    P -->|Request details, history and decision results| M
     P -. Decision email after commit .-> MP[Local Mailpit inbox]
     E -->|Sign-out request| P
     M -->|Sign-out request| P
@@ -989,16 +963,17 @@ flowchart TB
         D4 -->|Yearly allocations and remaining days| P3
         P3 -->|Calendar query| D5
         D5 -->|Dates and names| P3
+        Notify[Decision email service in API]
     end
     G -->|Credentials| P1
     P1 -->|Login result and cookie| G
-    E -->|Own queries, submission, edit or cancellation| P1
+    E -->|Own queries, submission or cancellation| P1
     P1 -->|Own data and action results| E
     E -->|Sign-out request| P1
     P1 -->|Session cleared| E
-    M -->|Queue queries and decisions with version| P1
-    P1 -->|Queue, details and action results| M
-    P3 -. Committed reference .-> Notify[Decision email service]
+    M -->|Queue and history queries and decisions with version| P1
+    P1 -->|Queue, details, history and action results| M
+    P3 -. Committed reference .-> Notify
     D1 -->|Owner mailbox and display names| Notify
     D2 -->|Saved revision, decision and original charge| Notify
     Notify -. Internal SMTP .-> MP[Local Mailpit inbox]
@@ -1017,7 +992,7 @@ flowchart TB
 | <a name="dfd-d4"></a>D4 | Yearly balances |
 | <a name="dfd-d5"></a>D5 | Public holidays |
 
-The diagram uses local labels: the data stores above are not decisions from [decision log](#10-decision-log). All stores are logical tables within one PostgreSQL database, not separate services. [P3](#dfd-p3) includes the ASP.NET Core authorisation middleware, controllers, shared request service, pure calculator and balance helper. Optional stores and flows apply only if the corresponding features are delivered. The login and logout transport is detailed below; no password hash, JWT response body or internal database record is returned to browser JavaScript.
+The store labels refer to tables in one PostgreSQL database, not entries in the [decision log](#10-decision-log). [P3](#dfd-p3) includes authorisation, controllers, the request service, calculator and balance helper. The browser receives neither password hashes nor tokens in response bodies.
 
 #### Trust boundaries and authentication transport
 
@@ -1033,18 +1008,13 @@ flowchart LR
     A -->|Safe JSON or ProblemDetails; Set-Cookie or deletion| B
     A -->|EF Core queries and transactions| DB
     DB -->|Stored rows| A
+    A -. Post-commit SMTP .-> MP[Mailpit - internal SMTP and loopback inbox]
     T[Reviewer API client] -.->|Direct API tests; cookie jar and required Origin/header| A
 ```
 
-Confirmed design ([D46](#d46)–[D49](#d49)):
+Next.js serves the interface. The [browser client](./frontend/src/lib/api.ts) calls ASP.NET Core directly. Only the configured frontend origin receives credentialed access. The API checks the origin and CSRF header on unsafe calls, including login and logout. PostgreSQL and SMTP stay private to Compose.
 
-- **Transport:** Next.js serves the UI and client JavaScript. Browser-side `fetch` calls the configured ASP.NET Core API base URL with `credentials: "include"`; no Next.js API forwarding, backend for the frontend (BFF), reverse proxy or frontend database access. ASP.NET Core permits CORS with credentials only for the exact configured frontend origin (scheme, hostname and port). A preflight (OPTIONS) may request the permitted methods and headers without authentication or a CSRF header. Never allow credentials with a wildcard origin. The API validates authentication, roles and ownership on protected calls. CORS is not authorisation.
-- **Cookie:** ASP.NET Core issues and validates the JWT, sets a host-only cookie (omit Domain) with HttpOnly, SameSite=Lax, Path=/api and expiry no later than the JWT's one-hour expiry. Use Secure over HTTPS and an explicit local HTTP exception only for the assessment environment. Use the same hostname and scheme for frontend and API; different ports are different origins but do not make them cross-site. Cookies are not isolated by port, so do not treat a port or cookie path as a security boundary.
-- **Storage and sign-out:** Keep JWTs out of React state, browser storage, JSON response bodies, URLs or logs. Do not cache authenticated responses (`Cache-Control: no-store`). Logout is a CSRF-protected API POST that clears the cookie with the matching name and path; previously copied JWTs remain valid until expiry. The design uses neither refresh tokens nor a session table.
-- **CSRF:** ASP.NET Core requires the exact configured trusted `Origin` and a custom header (`X-CSRF-Protection: 1`) for every unsafe browser request, including login and logout. Reject missing, null or mismatched origins or headers with 403, before any mutation. GET/HEAD do not mutate business data; OPTIONS handles preflight only. SameSite and CORS complement but do not replace the server-side CSRF check.
-- **Direct API tools** do not bypass authentication. For manual QA, use a cookie jar and send the configured Origin and required custom header on unsafe requests, including login. Tests can inject invalid or expired cookie JWTs in controlled fixtures without exposing tokens through browser-facing endpoints. No additional bearer-header login endpoint is required.
-- **Local networking:** publish both frontend and API on loopback only, for normal browser use and independent API testing. The proposed Compose mappings are `127.0.0.1:3000:3000` and `127.0.0.1:8080:8080`; use `localhost` consistently in the browser. PostgreSQL is reachable only through the Compose network; use `docker compose exec` for inspection. Exact ports, service names and environment variable names are implementation details. Local HTTP is not production security; production requires HTTPS and a reviewed deployment configuration.
-- **Restoring a session (bootstrap):** On initial load and refresh, the browser requests the current identity directly from the API with credentials. React Context stores only the safe account details and the loading and authentication state. Do not render protected data until identity is confirmed. A 401 clears UI authentication state and returns the user to login; a 403 shows a forbidden message without treating the user as unauthenticated. ASP.NET Core may clear the matching expired/invalid cookie. The API remains the security boundary.
+The API owns the one-hour HttpOnly cookie. The browser restores identity before showing protected data; it never reads the JWT into React state. Sign-out clears the cookie but cannot revoke a copied token. The local HTTP exception and the separate inbox hostname are assessment trade-offs, not production settings. See [authentication risks](#k3), [request checks](./docs/API.md#authentication-api) and [session verification](#qa34).
 
 Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html). Local authentication transport is implemented; see [#12 evidence](./docs/evidence/Implementation.md#issue-12-frontend-authentication-verification) for coverage and limitations.
 
@@ -1064,11 +1034,13 @@ Implementation reference: [OWASP CSRF prevention guidance](https://cheatsheetser
 
 #### DFD implementation and verification gate
 
-The candidate approved [D46](#d46)–[D49](#d49). [Issue #8 verification](./docs/evidence/Implementation.md#issue-8-authentication-verification) records the checks for authentication, CORS, CSRF, browser transport, and loopback exposure. [Issue #9 verification](./docs/evidence/Implementation.md#issue-9-employee-request-verification) and [#10 evidence](./docs/evidence/Implementation.md#issue-10-manager-endpoint-verification) cover employee and manager APIs. Browser authentication is covered by [#12 evidence](./docs/evidence/Implementation.md#issue-12-frontend-authentication-verification). Direct leave UI transport and recovery samples: [#13](./docs/evidence/Implementation.md#issue-13-employee-frontend-verification) and [#14 evidence](./docs/evidence/Implementation.md#issue-14-manager-frontend-verification). See remaining cross-cutting checks under [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
+The [API evidence](./docs/evidence/Implementation.md#issue-8-authentication-verification) covers authentication, roles, origin checks and request processing. The [browser evidence](./docs/evidence/Implementation.md#issue-12-frontend-authentication-verification) covers direct transport and recovery. See [QA34](#qa34), [QA35](#qa35), [QA42](#qa42) and [QA45](#qa45).
 
 <a name="135-design-deliverables"></a>
 
 ### 12.5 Design deliverables
+
+**22 December 2026 · Documentation review against [26ae730](https://github.com/aspyring/leave/commit/26ae730).** The four views below retain the original approvals. The source comparison checked the [controllers](./backend/Controllers), the [three migrations and model snapshot](./backend/Data/Migrations), [notification service](./backend/Notifications/LeaveDecisionNotificationService.cs), [browser client](./frontend/src/lib/api.ts) and [Compose bindings](./compose.yaml). All five application tables and five foreign keys match the ER model. The class view now shows controller-owned token issuance. Editing remains visible only as historical scope. This was a documentation check, not a new candidate review.
 
 | Diagram | Purpose | Status |
 |---|---|---|
@@ -1099,9 +1071,7 @@ The brief required PostgreSQL and Docker Compose but left me a choice of backend
 | Error handling and logging | ASP.NET Core ProblemDetails and ILogger ([D29](#d29)) | A trace ID connects a structured error response to the corresponding console log entry. | The assessment setup has no external logging service. |
 | Automated API tests | xUnit, WebApplicationFactory and PostgreSQL Testcontainers ([D33](#d33)) | The tests call the API and check how PostgreSQL handles constraints, competing writes and failed transactions. | These checks need Docker, isolated test data and compatible package versions. |
 
-In previous collaborative projects, I encountered compatibility issues when team members used different Linux distros, system libraries and SDK versions. Software that built successfully on one developer's machine did not always build or run correctly on another.
-
-This experience influenced my decision to use Docker along with pinned dependency versions, committed lockfiles and explicit Docker image version tags. I wanted to minimise environment-related inconsistencies and ensure that a reviewer starting from a clean checkout could reproduce the development environment with minimal configuration.. See [QA41](#qa41) for versions and build checks and [QA42](#qa42) for the division of responsibilities between layers.
+Differences in Linux libraries and SDKs had caused inconsistent builds on earlier projects. I used pinned dependencies, lockfiles and explicit image versions to make a clean checkout reproducible. See [QA41](#qa41) and [QA42](#qa42).
 
 <a name="6-the-journey"></a>
 
@@ -1205,7 +1175,7 @@ Record scenario/preconditions, steps/test data, expected and actual results, Pas
 
 **Tracker:** [Leave Management System](https://github.com/users/aspyring/projects/2) (access may be restricted). [Issue list](https://github.com/aspyring/leave/issues?q=is%3Aissue).
 
-The table follows the original dependencies, not issue number order or a claim that every check passed. The board tracks work from Planned through In progress to Done. The [Definition of Done](#11-definition-of-done) applies to each task.
+The [planning issue](https://github.com/aspyring/leave/issues/3) and [design issue](https://github.com/aspyring/leave/issues/4) set the baseline. The table follows the original dependencies, not issue number order or a claim that every check passed. The board tracks work from Planned through In progress to Done. The [Definition of Done](#11-definition-of-done) applies to each task.
 
 | Task | Depends on | Outcome and completion check |
 |---|---|---|
@@ -1267,20 +1237,20 @@ Issue [#11](https://github.com/aspyring/leave/issues/11) is closed and cites [#2
 | 21 Dec | [#26](https://github.com/aspyring/leave/issues/26) added local capture and [#47](https://github.com/aspyring/leave/issues/47) added shared history before the redesign. The [approved sequence](#16-changes-to-the-plan) differed from the original dependency on [#19](https://github.com/aspyring/leave/issues/19) for notifications. | [#46](https://github.com/aspyring/leave/pull/46), [#49](https://github.com/aspyring/leave/pull/49) |
 | 22 Dec | [#19](https://github.com/aspyring/leave/issues/19) delivered the redesign. [#20](https://github.com/aspyring/leave/issues/20) included the [role-switch correction](https://github.com/aspyring/leave/commit/ed040bd) and [regression](#qa20-final). The [clock log](https://github.com/aspyring/leave/commit/9561e12) followed. | [#50](https://github.com/aspyring/leave/pull/50), [#51](https://github.com/aspyring/leave/pull/51), [#52](https://github.com/aspyring/leave/pull/52) |
 
-**22 December 2026 update.** The issue list now shows [#20](https://github.com/aspyring/leave/issues/20) and [#24](https://github.com/aspyring/leave/issues/24) closed. Closure does not supply a new unaided setup record or change the [evidence gaps](#q20-handover). [Candidate checks](#candidate-performed-manual-qa) are separate from pull request self-review.
+**22 December 2026 update.** The issue list shows [#20](https://github.com/aspyring/leave/issues/20) and [#24](https://github.com/aspyring/leave/issues/24) closed. Closure does not supply a new unaided setup record or change the [evidence gaps](#q20-handover). [Candidate checks](#candidate-performed-manual-qa) are separate from pull request self-review.
 
 <a name="future-ideas"></a>
 
 ## 18. Future ideas
 
-The following ideas were originally outside the committed assessment scope. The plan was to track each idea in the project backlog as a separate GitHub issue labelled `idea` and `not-implemented`. Only [IDEA-01](#idea-01) was found in the issue list on 2026-12-18.
+These ideas were outside the original assessment scope. The plan was to track each idea in the project backlog as a separate GitHub issue labelled `idea` and `not-implemented`. Only [IDEA-01](#idea-01) was found in the issue list on 2026-12-18.
 
 | ID | Idea / outcome | Dependencies | Status / issue |
 |---|---|---|---|
 | <a name="idea-01"></a>IDEA-01 | Notify employees by email when a decision is made. | [FR-04](#fr-04), [FR-05](#fr-05) | Originally not implemented. Promoted on 21 December 2026 and [verified locally](./docs/evidence/Extensions.md#decision-email-verification) as [FR-13](#fr-13); [#26](https://github.com/aspyring/leave/issues/26) |
 | <a name="idea-02"></a>IDEA-02 | Allow a manager to select an employee and view that employee's leave request history. Search and filters by status, type or year are optional proposals, not confirmed requirements. | [FR-01](#fr-01), [FR-04](#fr-04), [FR-10](#fr-10), [NFR-04](#nfr-04) | Not implemented; issue link pending |
 
-For [IDEA-02](#idea-02), a future completion check is that an authorised manager sees only the selected employee's correct history and unauthorised callers cannot access it. Keep the feature deferred unless explicitly brought into scope.
+For [IDEA-02](#idea-02), an authorised manager would see only the selected employee’s history. Unauthorised callers would have no access.
 
 <a name="9-qa-record"></a>
 
@@ -1291,7 +1261,9 @@ For [IDEA-02](#idea-02), a future completion check is that an authorised manager
 
 **52 Pass, 2 Fail and 1 Not Tested across 55 scenarios.** The two failures are evidence gaps in [delivery](#qa31) and [handover](#qa32), not broken leave workflows. The [pending edit](#qa23) was excluded under [D63](#d63). [QA24](#qa24) counts only the stale-decision check as a pass; its editing cases are **Not Tested**. No application failure remained open after the [role-switch retest](#b28).
 
-For [#20](https://github.com/aspyring/leave/issues/20), the agent started at [`92a1157`](https://github.com/aspyring/leave/commit/92a1157ffef8c7012342ab605ce53acbf7cb8efa), the merge of [#50](https://github.com/aspyring/leave/pull/50) closing [#19](https://github.com/aspyring/leave/issues/19). The final application source corresponds to local revision `ed040bd`. The dated entry in each row is the current assessment. Earlier observations remain for comparison; their references to deferred features describe the build at that time. Browser automation, direct HTTP requests, independent SQL and mailbox reads below were agent work, not [candidate sign-off](#candidate-performed-manual-qa).
+The agent ran [#20](https://github.com/aspyring/leave/issues/20) on [92a1157](https://github.com/aspyring/leave/commit/92a1157ffef8c7012342ab605ce53acbf7cb8efa), the [#50](https://github.com/aspyring/leave/pull/50) merge for [#19](https://github.com/aspyring/leave/issues/19), and on the [corrected application](https://github.com/aspyring/leave/commit/ed040bd). The dated observations below are agent verification, not candidate sign-off.
+
+**[55 scenarios](#how-to-read-the-scenario-register) · [Candidate checks](#candidate-performed-manual-qa) · [Earlier evidence](#earlier-verification-by-stage)**
 
 [Build](#q20-build) · [Browser](#q20-journeys) · [API](#q20-api) · [Database](#q20-persist) · [Concurrency](#q20-races) · [Mail](#q20-mail) · [Performance](#q20-performance) · [Scope](#q20-scope) · [Handover](#q20-handover)
 
@@ -1306,7 +1278,7 @@ Both baseline and corrected revisions passed the [build and test sequence](#test
 | Frontend tests | 43 passed, 0 failed, 0 skipped. |
 | Lint, type check, production build and both Compose builds | All passed. The clean install (`npm ci --no-audit`, 552 packages) warned about deprecated ESLint 9.39.5. Node also warned about module detection when importing the TypeScript fixture. |
 
-The agent traced [browser requests](./frontend/src/lib/api.ts) directly to the API, not through Next.js. [Request processing](./backend/Leave/LeaveRequestService.cs) owns saving and committing. The [balance helper](./backend/Leave/LeaveBalanceService.cs) shares the scoped context. The [manager controller](./backend/Controllers/ManagerLeaveController.cs) only calls notification after a successful return and transaction disposal. This supports [D42](#d42)–[D46](#d46) and [D58](#d58); the [lock test](#q20-races) checks the runtime boundary.
+The [browser client](./frontend/src/lib/api.ts), [request service](./backend/Leave/LeaveRequestService.cs), [balance helper](./backend/Leave/LeaveBalanceService.cs) and [manager controller](./backend/Controllers/ManagerLeaveController.cs) matched the [design boundaries](#transaction-and-dependency-boundaries) in [D42](#d42)–[D46](#d46) and [D58](#d58). The [lock test](#q20-races) checked the timing of notification.
 
 <a name="q20-journeys"></a>
 #### Browser journeys and role changes
@@ -1339,7 +1311,7 @@ Before the persistence exercise the corrected backend logged 14 submissions, 26 
 <a name="q20-persist"></a>
 #### Database reconciliation and recovery
 
-The agent used fresh synthetic credentials and separate Docker projects `leave20qa-2210` (13191/18191/18192) and `leave20final-2210` (13211/18211/18212). The second stack allowed the first browser session to age naturally. Each used an explicit environment file, replaced rather than appended loopback bindings, a separate network and separate database and inbox volumes. The frontend and API used localhost; Mailpit used 127.0.0.1. The agent checked resolved origins and published ports without printing credentials. Neither PostgreSQL nor SMTP was published. After the last observation for each project, the agent verified its Compose labels and resources before removing only the disposable stacks, their project images, networks, volumes and synthetic environment files. Final label checks found no containers, volumes or networks for either functional project or either [load project](#q20-performance). No development database or inbox was used.
+Two [isolated Compose projects](./docs/evidence/qa20/Reproduction.md#functional-test-environments) allowed a session on the original revision to expire naturally while checks continued on the corrected version. Neither used the development database or inbox.
 
 The [independent SQL](./docs/evidence/qa20/check.sql) compares every employee/type/year with the expected allocation and subtracts only stored Pending and Approved charges. It also checks metadata, ownership, versions and inclusive overlaps, not just the aggregate total. Schema inspection found foreign keys, composite balance keys and checks for date order, period increments, decision fields, substantive reasons and positive versions. The application, not a schema exclusion constraint, serialises competing writers.
 
@@ -1379,7 +1351,7 @@ For each of the nine functional captures the agent checked one owner address, su
 <a name="q20-performance"></a>
 #### Lightweight local performance
 
-**[NFR-11](#nfr-11) — Pass.** On the corrected application, the agent measured 16.90 ms API p95 against 500 ms. Decision history had the highest median readiness time: 375.83 ms against 2,000 ms. The candidate approved the median of each view as the definition of typical loading. Page p95 and maxima are shown separately. This was a paced local workload, not a capacity test.
+**[NFR-11](#nfr-11) — Pass.** On the corrected application, API p95 was 16.90 ms against a 500 ms target. Decision history had the highest median readiness time: 375.83 ms against 2,000 ms. The candidate approved the median of each view as the definition of typical loading. Page p95 and maxima are shown separately. This was a paced local workload, not a capacity test.
 
 **Environment.** Windows 10 Pro, Ryzen 5 5500 (12 logical processors), 15.9 GiB usable RAM. Docker Desktop reported 12 CPUs and 7.70 GiB, Engine 29.10.1 and Compose 5.8.1. Production Next.js 16.5.3, .NET 10, PostgreSQL 18.7 and Mailpit 1.35.1 ran locally. Node 24.13.0 with Playwright 1.66.1 and Chromium 161.0.8219.4 generated traffic on the same machine. No dedicated hardware, external delivery or production network was measured.
 
@@ -1417,7 +1389,7 @@ The earlier run on `leave20perf-2210`, before [B28](#b28), provided a comparison
 <a name="q20-handover"></a>
 #### Delivery and handover findings
 
-At the 22 December [tracker review](https://github.com/users/aspyring/projects/2): 28 items, 22 Done, [#20](https://github.com/aspyring/leave/issues/20) In Progress and five Todo. The [initial image](#dated-evidence) lacks a confirmed capture date. The merged PRs include validation, but no explicit candidate self-review was found in the 19 descriptions, reviews or comments inspected. The live board is not a dated final snapshot. [QA31](#qa31) therefore fails the full traceability criterion.
+At the 22 December [tracker review](https://github.com/users/aspyring/projects/2), the board showed 28 items: 22 Done, [#20](https://github.com/aspyring/leave/issues/20) In Progress and five Todo. The [initial image](#dated-evidence) lacks a confirmed capture date. The merged PRs include validation, but no explicit candidate self-review was found in the 19 descriptions, reviews or comments inspected. The live board is not a dated final snapshot. [QA31](#qa31) therefore fails the full traceability criterion.
 
 [QA32](#qa32) fails the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate manual QA and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) remain separate. The earlier clean-clone check was not repeated as a final submission exercise. The candidate has supplied [clock entries](./docs/evidence/log.csv) totalling 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December, with an estimated allocation to the effort phases below. This does not imply candidate manual review or completion of unexecuted work.
 
@@ -1430,9 +1402,9 @@ At the 22 December [tracker review](https://github.com/users/aspyring/projects/2
 
 #### How to read the scenario register
 
-Each row gives the procedure, expected outcome, observation and evidence. **Pass** means the observed behaviour matched the expectation; **Fail** means it did not. **Not Tested** means the check was not executed. Earlier **Partial** results retain their original scope. A pass does not cover deferred sub-checks.
+Each row gives the procedure, expected outcome, observation and evidence. **Pass** means the observed behaviour matched the expectation; **Fail** means it did not. **Not Tested** means the check was not executed. Earlier **Partial** results retain their original scope. A pass does not cover deferred sub-checks. The [18 December regression](./docs/evidence/MVP.md#mandatory-mvp-regression) describes an earlier build. For mixed scenarios, a pass covers only the executed steps. Deferred checks retain their exclusion and [scope decision](#16-changes-to-the-plan).
 
-The [test suite](./docs/evidence/MVP.md#automated-regression-tests), [browser automation](./docs/evidence/MVP.md#browser-automation), [direct API and SQL checks](./docs/evidence/MVP.md#direct-api-and-database-checks) and [diagnostics](./docs/evidence/MVP.md#diagnostics-and-time-boundaries) are agent evidence. Only [candidate checks](#candidate-performed-manual-qa) indicate personal verification. Numbers such as `#1` denote test records, not issues.
+The [earlier test suite](./docs/evidence/MVP.md#automated-regression-tests), [browser automation](./docs/evidence/MVP.md#browser-automation), [direct API and SQL checks](./docs/evidence/MVP.md#direct-api-and-database-checks) and [diagnostics](./docs/evidence/MVP.md#diagnostics-and-time-boundaries) are agent evidence. Only [candidate checks](#candidate-performed-manual-qa) indicate personal verification. Numbers such as `#1` denote test records, not issues.
 
 [Submission and access](#submission-decisions-and-access) · [Persistence and rules](#persistence-identity-and-leave-rules) · [Optional features](#balances-holidays-edits-and-half-days) · [Setup and delivery](#setup-concurrency-and-delivery-evidence) · [Security and dates](#session-security-dates-and-consistency) · [Build and usability](#build-design-and-user-experience)
 
@@ -1598,7 +1570,7 @@ Results apply to the revision tested. Test counts are not cumulative.
 
 ## 20. Defects, fixes and retests
 
-The agent did not reproduce any new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](./docs/evidence/MVP.md#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. Missing self-review evidence and incomplete handover records are disclosed in [section 17](#17-task-tracking-and-evidence) and [section 21](#21-status-and-limitations), not counted as product fixes.
+The automated checks found no new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](./docs/evidence/MVP.md#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. Missing self-review evidence and incomplete handover records are disclosed in [section 17](#17-task-tracking-and-evidence) and [section 21](#21-status-and-limitations), not counted as product fixes.
 
 | Defect and check | Observed problem | Fix and retest | Status |
 |---|---|---|---|
@@ -1680,7 +1652,7 @@ Apply the following checklist before submission ([D35](#d35)). Unchecked items a
 - [x] Data survives normal container restarts; Docker setup is verified from a clean clone.
 - [ ] Mandatory manual QA and final regression have been executed and documented across UI, API and database. The [agent regression](#qa20-final) and [candidate checks](#candidate-performed-manual-qa) are recorded. Remaining candidate manual sign-off is separate.
 - [x] Defects, fixes, retests, deferred features and remaining limitations are documented.
-- [ ] All four design diagrams reflect the delivered implementation; review the actual schema and API.
+- [x] All four design views have been [checked against the schema and API](#125-design-deliverables), with deferred features identified.
 - [ ] Task tracker history, initial and progress evidence and incremental commits are accessible.
 - [ ] At least one meaningful pull request has validation evidence, is self-reviewed and merged.
 - [ ] Actual effort and AI contributions/checks are recorded separately from estimates.
@@ -1767,8 +1739,8 @@ The table records each contribution at the time it was made. A pending review re
 | Codex + Context7 and shadcn MCP ([#12](https://github.com/aspyring/leave/issues/12)) | Implemented direct browser authentication, Context, login and role homes. Consulted current framework docs and installed Next.js guides. | Reviewed diffs, ran frontend checks, API regression and isolated browser checks; see [#12 evidence](./docs/evidence/Implementation.md#issue-12-frontend-authentication-verification). Candidate review pending. |
 | Codex + Context7 MCP ([#13](https://github.com/aspyring/leave/issues/13)) | Implemented employee UI, API integration, browser probes, fixes and documentation. Consulted React and Next.js docs. | [#13 evidence](./docs/evidence/Implementation.md#issue-13-employee-frontend-verification); candidate review pending. Human effort not measured; no estimate counted as actual time. |
 | Codex + Context7 MCP ([#14](https://github.com/aspyring/leave/issues/14)) | Implemented the manager client, shared details, queue, shadcn confirmations and recovery. Used GitHub CLI for scope and Next.js DevTools for diagnostics. | [Automated browser, database and regression evidence](./docs/evidence/Implementation.md#issue-14-manager-frontend-verification). Candidate review and manual QA pending. No clock-in/out data supplied; no human effort inferred. |
-| Codex + Context7 MCP ([#15](https://github.com/aspyring/leave/issues/15)) | Read the issue with GitHub CLI, checked EF Core, React and Base UI docs, implemented cancellation, tests and documentation. | Diff review, [Release regression, Playwright, direct HTTP and PostgreSQL checks](./docs/evidence/Implementation.md#issue-15-cancellation-verification). No human clock-in/out data supplied; candidate review pending. |
-| Codex ([#16](https://github.com/aspyring/leave/issues/16)) | Inspected GitHub scope, design and existing tests; added manager confirmation details and updated documentation. | [Regression, Playwright, API and SQL evidence](./docs/evidence/Implementation.md#issue-16-decision-metadata-verification). Context7 unavailable; reused existing interfaces. Human time not supplied; candidate review pending. |
+| Codex + Context7 MCP ([#15](https://github.com/aspyring/leave/issues/15)) | Checked EF Core, React and Base UI documentation, implemented cancellation, tests and documentation. | Diff review, [Release regression, Playwright, direct HTTP and PostgreSQL checks](./docs/evidence/Implementation.md#issue-15-cancellation-verification). No human clock-in/out data supplied; candidate review pending. |
+| Codex ([#16](https://github.com/aspyring/leave/issues/16)) | Added manager confirmation details and updated documentation. | [Regression, Playwright, API and SQL evidence](./docs/evidence/Implementation.md#issue-16-decision-metadata-verification). Context7 unavailable; reused existing interfaces. Human time not supplied; candidate review pending. |
 | Codex (mandatory regression) | Audited main, GitHub issues and project, ran clean Compose, automated tests, browser, direct HTTP and SQL checks; updated this report. | [Agent evidence and limits](./docs/evidence/MVP.md#mandatory-mvp-regression); candidate review and actual time pending. |
 | Codex ([#18](https://github.com/aspyring/leave/issues/18)) | Implemented date assessment, tests, preview and saved confirmation; ran isolated browser, API and SQL checks. | [Evidence](./docs/evidence/Implementation.md#issue-18-working-day-consistency). Context7 unavailable. Human effort not supplied; candidate review pending. |
 | Codex (documentation review) | Edited the report, linked project records and helped express the reasoning behind my recorded decisions in the first person. | Documentation checks only. This edit adds no application test results or candidate hours. |
@@ -1780,4 +1752,4 @@ The table records each contribution at the time it was made. A pending review re
 | Codex ([#19](https://github.com/aspyring/leave/issues/19)) | Audited the merged screens, rendered design alternatives and implemented the approved changes. Context7 was unavailable; checked official shadcn and next-themes guidance, package metadata and installed source. | [Browser, database and build evidence](./docs/evidence/Accessibility.md#frontend-accessibility-verification) is agent-executed. Candidate review is outstanding. |
 | Codex ([#19](https://github.com/aspyring/leave/issues/19) follow-up) | Applied the candidate's palette feedback, inspected the earlier picker and tested resolved CSS in Chromium. | [Contrast, screenshots and regression results](./docs/evidence/Accessibility.md#colour-and-calendar-follow-up). Candidate review remains separate. |
 | Codex ([#19](https://github.com/aspyring/leave/issues/19) verification) | Compared existing browser evidence with delivered controls, reproduced and fixed [B27](#b27), and retained mutation and recovery checks. | [Final matrix and limitations](./docs/evidence/Accessibility.md#final-frontend-coverage-audit). The candidate accepted the appearance, not the agent's QA as personal testing. |
-| Codex (report restructuring, 22 December 2026) | Reorganised the assessment and separated operational references and historical evidence. | Compared the registers with the previous revision and checked Markdown navigation. This does not constitute candidate self-review or a new application regression. |
+| Codex (report restructuring, 22 December 2026) | Reorganised the assessment and separated operational references and historical evidence. | Checked the original registers, Markdown navigation and Mermaid rendering. The backend and frontend suites passed again (248 and 43 tests respectively). No new browser journey or candidate self-review is claimed. |
