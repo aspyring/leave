@@ -32,6 +32,41 @@ async function focused(locator) {
   await locator.and(locator.page().locator(":focus")).waitFor({ timeout: 2500 });
 }
 
+/** Sample the final, opaque sRGB paint, not the intended token. Refuse to guess through opacity. */
+async function contrast(target, label, focus = false) {
+  const { colour, surface, ratio } = await target.evaluate((element, ring) => {
+    const style = getComputedStyle(element);
+    if (ring && (style.outlineStyle === "none" || !element.matches(":focus-visible"))) {
+      throw new Error("No visible keyboard outline");
+    }
+    const colour = ring ? style.outlineColor : style.color;
+    let surface;
+    for (let node = ring ? element.parentElement : element; node; node = node.parentElement) {
+      const paint = getComputedStyle(node);
+      if (paint.opacity !== "1") throw new Error("Non-opaque element");
+      if (paint.backgroundColor !== "rgba(0, 0, 0, 0)") {
+        surface = paint.backgroundColor;
+        break;
+      }
+    }
+    /** Linearise the three sRGB channels before weighting their relative luminance. */
+    function luminance(rgb) {
+      if (!rgb?.startsWith("rgb(")) throw new Error("Expected an opaque sRGB colour: " + rgb);
+      const [r, g, b] = rgb.match(/\d+/g).map(channel => {
+        const value = Number(channel) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    const a = luminance(colour);
+    const b = luminance(surface);
+    return { colour, surface, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+  }, focus);
+  console.log(label, colour, surface, ratio.toFixed(2));
+  assert(ratio >= (focus ? 3 : 4.5), label);
+  return surface;
+}
+
 /** Check real text contrast and semantics after transitions, then check horizontal reflow. */
 async function inspect(page, name, capture = true) {
   await page.waitForTimeout(320);
@@ -156,6 +191,7 @@ async function manager(theme) {
   const rows = page.locator("li button");
   await rows.first().waitFor();
   await inspect(page, theme + "-queue");
+  await contrast(page.locator("[aria-pressed=true]"), theme + " active view");
   await reach(page, rows.first());
   await page.keyboard.press("Enter");
   await button(page, "Reject").waitFor();
@@ -185,6 +221,8 @@ async function manager(theme) {
   await filter.press("ArrowDown");
   assert.equal(await filter.inputValue(), "Approved");
   await filter.press("End");
+  await contrast(filter, theme + " selected filter");
+  await contrast(filter, theme + " filter focus", true);
   await activate(page, "Refresh", true);
   await filter.waitFor();
   assert.equal(await filter.inputValue(), "Rejected");
@@ -219,6 +257,15 @@ async function employee(theme) {
   await year.press("End");
   await page.getByText("Annual leave · 2027").waitFor();
   await inspect(page, theme + "-employee");
+  const fills = new Set();
+  for (const outcome of ["Approved", "Rejected", "Pending", "Cancelled"]) {
+    const badge = page.locator("li button").getByText(outcome, { exact: true }).first();
+    if (!await badge.count()) continue;
+    const fill = await contrast(badge, theme + " " + outcome);
+    assert(!fills.has(fill), "Each outcome needs a distinct surface");
+    fills.add(fill);
+  }
+  await contrast(page.getByText(/working days? available/).first(), theme + " balance");
   await reach(page, status);
   for (const choice of ["Pending", "Approved", "Rejected", "Cancelled"]) {
     await status.press("ArrowDown");
@@ -258,6 +305,7 @@ async function employee(theme) {
   await page.keyboard.press("ArrowRight");
   await page.getByText("Select a leave type.").waitFor();
   await inspect(page, theme + "-form-errors", false);
+  await contrast(page.locator("#type-error"), theme + " validation");
   await activate(page, "Retry holidays");
   await page.getByText("Could not load public holidays.", { exact: false }).waitFor();
   const dates = page.locator("#dates");
@@ -276,12 +324,30 @@ async function employee(theme) {
   const jan = page.getByRole("button", { name: /Tuesday, 5 January 2027/ });
   await popup.locator("[data-day]:focus").waitFor();
   if (!await jan.count()) await page.keyboard.press("PageDown");
-  await jan.click();
+  await page.getByRole("button", { name: /Monday, 4 January 2027/ }).click();
+  assert(await popup.isVisible());
+  await page.keyboard.press("ArrowRight");
   assert(await popup.isVisible());
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   assert(await popup.isVisible());
   await inspect(page, theme + "-full");
+  const end = popup.locator("[data-range-end=true]");
+  const fill = await contrast(end, theme + " range end");
+  assert.notEqual(fill, await contrast(jan, theme + " range interior"));
+  // The ghost variant once supplied a dark hover fill under a selected date's dark text.
+  // Touch emulation disables the hover media query even when Playwright moves a mouse.
+  const device = await page.context().newCDPSession(page);
+  await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  try {
+    assert(await page.evaluate(() => matchMedia("(hover: hover)").matches));
+    await end.hover();
+    await page.waitForTimeout(300);
+    assert.notEqual(await contrast(end, theme + " hovered range end"), fill);
+  } finally {
+    await device.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await device.detach();
+  }
   // Guard elements must forward focus, not become a stop when tabbing past Done.
   await reach(page, button(page, "Done"));
   await page.keyboard.press("Tab");
@@ -300,6 +366,9 @@ async function employee(theme) {
   await jan.tap();
   assert(await popup.isVisible());
   await inspect(page, theme + "-half");
+  // Disabled text is exempt from WCAG text contrast, but dates should remain legible.
+  await contrast(popup.locator("[data-day]:disabled").first(), theme + " unavailable date");
+  await contrast(jan, theme + " single selection");
   await page.keyboard.press("Escape");
   await focused(dates);
   await page.keyboard.press("Tab");
