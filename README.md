@@ -597,7 +597,7 @@ flowchart LR
 
 #### Use case traceability
 
-<a name="uc-07"></a>**UC-07 — Edit own Pending request (historical, Could).** The original employee goal was to revalidate changes and adjust the reservation in one operation ([FR-11](#fr-11), [FR-07](#fr-07)). [D63](#d63) removed it from the delivered diagram. See [QA23](#qa23) and [QA24](#qa24).
+<a name="uc-07"></a>UC-07 — **Edit own Pending request (historical, Could).** The original employee goal was to revalidate changes and adjust the reservation in one operation ([FR-11](#fr-11), [FR-07](#fr-07)). [D63](#d63) removed it from the delivered diagram. See [QA23](#qa23) and [QA24](#qa24).
 
 | ID | Actor | Goal and successful outcome | Priority | Requirements | Representative QA |
 |---|---|---|---|---|---|
