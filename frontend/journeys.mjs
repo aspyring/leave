@@ -1,6 +1,7 @@
 /** Mutating regression for an empty, isolated issue 19 stack. Run before accessibility.mjs. */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { setFixtureClock } from "./fixture-clock.mjs";
 
 const password = process.env.UI19_PASSWORD;
 assert(password, "Supply the isolated demo password.");
@@ -27,6 +28,8 @@ async function login(account) {
   await page.locator("#password").fill(password);
   await act(page, "Sign in");
   await page.locator("h2").first().waitFor();
+  // Load the zoned calendar with native Date before freezing the form clock.
+  await setFixtureClock(page);
   return page;
 }
 
@@ -299,7 +302,7 @@ try {
   await select(employee, dec(22), null, 0);
   await see(employee, /Estimated duration: 1 working day/);
   // Advance an already mounted form, not the server or DayPicker's initial date constructors.
-  await employee.clock.setFixedTime(new Date("2026-12-22T20:00:00Z"));
+  await setFixtureClock(employee, true);
   const resume = () => employee.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await resume();
   await see(employee, /cannot be before today in Mauritius/);
