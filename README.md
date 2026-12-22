@@ -252,8 +252,6 @@ The API normalises the email address but preserves spaces in the password. It ve
 
 Add new methods explicitly to the CORS allowlist as endpoints are introduced. Keep the unsafe-method check in place.
 
-Compose and the host-run HTTP profile explicitly select `LocalAssessment` and opt into non-Secure cookies over loopback HTTP. Outside this exception, configure an HTTPS frontend origin and serve the API over HTTPS with a trusted certificate; HTTP API traffic is refused and cookies are Secure. Keep the frontend and API on the same hostname and scheme. Production does not create demo accounts; never reuse a demo database for production. See [K3](#k3) for the assessment trade-offs.
-
 **Direct API check (PowerShell at default ports):** Use a disposable in-memory cookie jar. The example ends by signing out. For the leave checks below, pause after the current-user request or sign in again. Substitute the configured frontend origin and the local demo password if overridden.
 
 ```powershell
@@ -312,9 +310,7 @@ Repeat with the manager and confirm `/api/auth/me` returns 401 after logout. Omi
 
 **How a deduction works.** Under the employee lock, the [request service](./backend/Leave/LeaveRequestService.cs) reads all 31 rows once, checks the count and every date/name pair against the reviewed seed, then supplies the selected year to the [pure calculator](./backend/Leave/LeaveCalculator.cs). The date key prevents duplicates. This small, fixed read detects missing dates even outside the requested range. A mismatch anywhere blocks both calendar reads and new submissions with a safe 500 rather than a false estimate or reservation. It does not prevent a refund based on saved data. The API never uses the seed as a fallback for a failed query.
 
-The calculator counts inclusive weekdays and subtracts only distinct weekday holidays within the range. A Sunday holiday is already excluded; a separately published Monday is excluded in its own right. Calendar overlap still includes both dates ([D41](#d41)). For example, 11–12 and 12–15 March 2027 each cost one working day but cannot both be active for one employee. The [form](./frontend/src/components/leave-form.tsx) uses the same database calendar and compares ISO dates without converting them to the device’s local time. No browser estimate is submitted.
-
-**Correcting a notice.** Confirm the new official publication and record its date and scope. Identify affected periods for review without changing them. Stop all writers and follow the [verified-backup procedure](#upgrading-an-existing-database). Review a new targeted migration that checks the expected old values, updates only the affected reference rows and fails on unexpected conflicts. Update the seed, provisional annotation and test expectations in the same release. Test on a restored copy before deployment. Compare historical requests and balances before and after, refresh open forms and verify a new calculation. Never rerun the calculator over saved charges ([D54](#d54)). There is no synchronisation service, holiday editor or automatic extension into another year.
+The calculator counts inclusive weekdays and subtracts only distinct weekday holidays within the range. A Sunday holiday is already excluded; a separately published Monday is excluded in its own right. Calendar overlap still includes both dates ([D41](#d41)). For example, 11–12 and 12–15 March 2027 each cost one working day but cannot both be active for one employee. The [form](./frontend/src/components/leave-form.tsx) uses the same database calendar and compares ISO dates without converting them to the device’s local time. 
 
 ### Employee requests API
 
@@ -340,9 +336,6 @@ The calculator counts inclusive weekdays and subtracts only distinct weekday hol
 
 The server takes identity from the authenticated session, not an employee parameter. Missing, malformed or unsupported years return 400. An unauthenticated caller receives 401 and a manager receives 403. A read never creates an allocation. If a supported row is missing or inconsistent, the API returns a safe error rather than inventing a figure. The interface can retry the balance lookup without hiding request history.
 
-A displayed balance is a snapshot, not a guarantee. The API rechecks availability after taking the lock. It accepts the exact remaining duration. Insufficient leave returns 400 with the requested and available amounts in `errors.leaveTypeCode`; an unsupported request year returns 400 in `errors.startDate`. An overlap or a stale decision still returns 409. Use **Refresh** to see another session's changes.
-
-**Holiday preview.** The employee endpoint uses the same cookie, role policy, year validation and `no-store` policy as the balance read. The form loads each of the two supported years separately. Browsing a month changes the holiday summary, not the request or its balance year. If loading fails, **Retry holidays** repeats only the read. Both estimates disappear; an independently loaded current balance remains visible. Valid dates may still be submitted for an authoritative check. A failed read is never interpreted as a calendar with no holidays ([D55](#d55)).
 
 Creation accepts `leaveTypeCode` (`Annual` or `Sick`), `startDate` and `endDate` (ISO `yyyy-MM-dd`), and an optional `dayPart`. Omitting it preserves `FullDay` for older clients. The only other values are `Morning` and `Afternoon`. Explicit nulls, numbers and unknown names return 400. For example:
 
@@ -350,9 +343,6 @@ Creation accepts `leaveTypeCode` (`Annual` or `Sick`), `startDate` and `endDate`
 {"leaveTypeCode":"Annual","startDate":"2027-03-11","endDate":"2027-03-11","dayPart":"Morning"}
 ```
 
-In the form, choose **Half day**, a working date and an explicit period. Switching modes clears the period and retains only a compatible single date. **Refresh availability** reloads the signed-in employee’s bookings and balances. The calendar marks booked halves with AM or PM and full occupancy with ×. A diamond marks holidays, an asterisk identifies provisional dates and dotted underlines distinguish weekends. Read the named holidays below the grid. A failed lookup is not proof that a date is free.
-
-The API rejects unknown JSON properties, invalid dates, a start before today in Mauritius, cross-year ranges, boundary dates that the PostgreSQL provider (Npgsql) treats as infinity, and ranges with no working days (400). After checking date bounds, past starts and cross-year ranges, it now checks supported years before zero days or overlap. For example, Saturday 1 January 2028 returns the year error rather than a weekend error. It saves the validated period, its charge, Pending status, version 1 and UTC timestamps. A full day uses the inclusive weekday count less distinct weekday holidays. A half requires identical dates and a count of one before the API charges 0.5.
 
 Leave request responses contain the request ID, type code, dates, day part, persisted duration/status, timestamps, version and any saved decision fields (`decidedById`, `decidedAt`, `rejectionReason`); they omit the employee ID and credentials.
 
