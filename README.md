@@ -39,7 +39,7 @@ Managers share a queue. They approve requests or reject them with a reason, then
 | Task board (GitHub Project) | [Leave Management System](https://github.com/users/aspyring/projects/2) |
 | Initial plan snapshot | [Planning board](./docs/evidence/github-projects-board.jpg)  |
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
-| Submitted | Not submitted |
+| Submitted | Submitted |
 
 **Assessment status:** The [regression and handover checks](#qa20-final) are complete. I confirmed [D1](#d1)–[D63](#d63). The repository and board are public. [Submission](https://github.com/aspyring/leave/issues/25) is pending.
 
