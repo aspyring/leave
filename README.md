@@ -1662,7 +1662,7 @@ Apply the following checklist before submission ([D35](#d35)). Unchecked items a
 - [x] Actual effort and AI contributions/checks are recorded separately from estimates.
 - [x] README links, setup instructions and evidence are checked; placeholders and guidance comments are resolved or explicitly disclosed.
 - [x] The [repository and board are publicly accessible](./docs/evidence/Handover.md#public-access-and-setup). The [credential review](#qa28) found no exposed secrets in the reviewed material.
-- [ ] Send the public repository link through the assessment channel and record submission ([#25](https://github.com/aspyring/leave/issues/25)).
+- [x] Send the public repository link through the assessment channel and record submission ([#25](https://github.com/aspyring/leave/issues/25)).
 
 <a name="12-effort-and-ai-record"></a>
 
