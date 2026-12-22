@@ -41,7 +41,7 @@ Managers share a queue. They approve requests or reject them with a reason, then
 | Pull request | [#28](https://github.com/aspyring/leave/pull/28) - see [evidence](#pull-request) |
 | Submitted | Not submitted |
 
-**Assessment status:** The [final regression](#qa20-final) found no outstanding application defect. I confirmed [D1](#d1)–[D63](#d63). [Delivery and handover evidence](#q20-handover) remains incomplete. See [candidate checks](#candidate-performed-manual-qa) and [submission readiness](#submission-readiness).
+**Assessment status:** The [regression and handover checks](#qa20-final) are complete. I confirmed [D1](#d1)–[D63](#d63). The repository and board are public. [Submission](https://github.com/aspyring/leave/issues/25) is pending.
 
 ## 2. Setup guide
 
@@ -421,8 +421,8 @@ The ratings are estimates, not measured probabilities. The register separates po
 | <a name="k7-1"></a>K7.1 - Initialisation could omit or double-count existing consumption. | Medium / High | Under [K7](#k7), compare stored values with persisted active durations. The agent tested upgrades, conflicting records and repeated startup ([QA49](#qa49)). | A genuine excess or mismatch needs investigation and approval, not automatic repair ([D51](#d51), [D52](#d52)). |
 | <a name="k7-2"></a>K7.2 - A request could use the wrong year or type. | Medium / High | Under [K7](#k7), use the original employee, leave type and requested year. The agent checked both years and types ([QA38](#qa38)). | Any later edit must transfer a reservation in the same transaction ([R11](#r11)). |
 | <a name="k8"></a>K8 - Learning unfamiliar libraries could delay delivery. | Medium / Medium | Use familiar C# and React foundations; time-box learning and minimise dependencies ([D24](#d24), [D26](#d26)). | The builds passed ([QA41](#qa41)), but maintenance still requires familiarity with the stack. |
-| <a name="k9"></a>K9 - Too little time for QA could leave defects undetected. | Medium / High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([verification plan](#15-verification-plan)). | The [final regression](#qa20-final) supplements but does not complete the [candidate checklist](./docs/evidence/MVP.md#risk-review-and-release-gate). |
-| <a name="k10"></a>K10 - Outdated documentation could mislead reviewers about setup or delivered features. | Medium / High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). | Final reconciliation is outstanding. |
+| <a name="k9"></a>K9 - Too little time for QA could leave defects undetected. | Medium / High | Test incrementally and reserve a final QA block; prioritise mandatory manual QA ([verification plan](#15-verification-plan)). | The [final regression](#qa20-final) is supplemented by [candidate confirmation](#candidate-performed-manual-qa) against the [original checklist](./docs/evidence/MVP.md#risk-review-and-release-gate). |
+| <a name="k10"></a>K10 - Outdated documentation could mislead reviewers about setup or delivered features. | Medium / High | Keep requirement and QA IDs linked; review diagrams, shipped rules, evidence and setup before submission ([QA32](#qa32)). | See the [handover recheck](#q20-handover). |
 | <a name="k11"></a>K11 - If the candidate cannot explain AI-generated code, they may struggle to maintain it or change it during the interview. | Medium / High | Review generated changes, explain key flows and practise a small change; record AI contributions and checks ([section 22](#22-effort-and-ai-record)). | The contribution record is not evidence of candidate understanding. |
 | <a name="k12"></a>K12 - A committed decision may lose its email if the process stops or SMTP fails. | Medium / Medium | Keep the dashboard authoritative, bound the attempt and record failures ([R22](#r22)). | [QA54](#qa54) verified failures. The [manager outage check](#q20-mail) confirmed the saved outcome. There is no durable recovery after interruption. |
 
@@ -587,14 +587,17 @@ flowchart LR
         end
     end
     G --- UC01
-    E --- UC02 & UC03 & UC04 & UC05 & UC06 & UC07
+    E --- UC02 & UC03 & UC04 & UC05 & UC06
     M --- UC02 & UC08 & UC09 & UC10 & UC11
     classDef optional stroke-dasharray: 5 4;
-    class UC06,UC07,UC11 optional;
+    class UC06,UC11 optional;
+    E --- Email
     class Email optional;
 ```
 
 #### Use case traceability
+
+<a name="uc-07"></a>**UC-07 — Edit own Pending request (historical, Could).** The original employee goal was to revalidate changes and adjust the reservation in one operation ([FR-11](#fr-11), [FR-07](#fr-07)). [D63](#d63) removed it from the delivered diagram. See [QA23](#qa23) and [QA24](#qa24).
 
 | ID | Actor | Goal and successful outcome | Priority | Requirements | Representative QA |
 |---|---|---|---|---|---|
@@ -1169,7 +1172,7 @@ Record scenario/preconditions, steps/test data, expected and actual results, Pas
 
 ## 17. Task tracking and evidence
 
-**Tracker:** [Leave Management System](https://github.com/users/aspyring/projects/2) (access may be restricted). [Issue list](https://github.com/aspyring/leave/issues?q=is%3Aissue).
+**Tracker:** [Leave Management System](https://github.com/users/aspyring/projects/2). [Issue list](https://github.com/aspyring/leave/issues?q=is%3Aissue).
 
 The [planning issue](https://github.com/aspyring/leave/issues/3) and [design issue](https://github.com/aspyring/leave/issues/4) set the baseline. The table follows the original dependencies, not issue number order or a claim that every check passed. The board tracks work from Planned through In progress to Done. The [Definition of Done](#11-definition-of-done) applies to each task.
 
@@ -1182,7 +1185,7 @@ The [planning issue](https://github.com/aspyring/leave/issues/3) and [design iss
 | [#8](https://github.com/aspyring/leave/issues/8) | [#7](https://github.com/aspyring/leave/issues/7) | Check [sign-in, expiry and role restrictions](./docs/evidence/Implementation.md#issue-8-authentication-verification). |
 | [#9](https://github.com/aspyring/leave/issues/9) | [#8](https://github.com/aspyring/leave/issues/8) | Create and read [owner-scoped requests](./docs/evidence/Implementation.md#issue-9-employee-request-verification). |
 | [#10](https://github.com/aspyring/leave/issues/10) | [#9](https://github.com/aspyring/leave/issues/9) | Decide a Pending request once and [reject invalid actions](./docs/evidence/Implementation.md#issue-10-manager-endpoint-verification). |
-| [#11](https://github.com/aspyring/leave/issues/11) | [#10](https://github.com/aspyring/leave/issues/10) | Validate, self-review and merge a [pull request](#pull-request). Explicit self-review evidence is missing. |
+| [#11](https://github.com/aspyring/leave/issues/11) | [#10](https://github.com/aspyring/leave/issues/10) | Validate, self-review and merge a [pull request](#pull-request). See the [candidate confirmation](#pull-request). |
 | [#12](https://github.com/aspyring/leave/issues/12) | [#8](https://github.com/aspyring/leave/issues/8), [#6](https://github.com/aspyring/leave/issues/6) | Redirect guests and restore the [correct dashboard](./docs/evidence/Implementation.md#issue-12-frontend-authentication-verification). |
 | [#13](https://github.com/aspyring/leave/issues/13) | [#9](https://github.com/aspyring/leave/issues/9), [#12](https://github.com/aspyring/leave/issues/12) | Submit and [retrieve the saved outcome](./docs/evidence/Implementation.md#issue-13-employee-frontend-verification) after sign-in. |
 | [#14](https://github.com/aspyring/leave/issues/14) | [#10](https://github.com/aspyring/leave/issues/10), [#12](https://github.com/aspyring/leave/issues/12) | Complete [both manager decisions](./docs/evidence/Implementation.md#issue-14-manager-frontend-verification) in the browser. |
@@ -1204,7 +1207,7 @@ The [planning issue](https://github.com/aspyring/leave/issues/3) and [design iss
 |---|---|---|
 | Committed 2026-12-18 | Planning state ([#4](https://github.com/aspyring/leave/issues/4) in progress, [#6](https://github.com/aspyring/leave/issues/6) still Todo); capture date not established | [Board image](./docs/evidence/github-projects-board.jpg) |
 | 2026-12-18 | Implementation progress (not a board screenshot) | [Manager API merge](https://github.com/aspyring/leave/pull/30), [browser evidence](./docs/evidence/Implementation.md#issue-14-manager-frontend-verification) |
-| Pending | Final board snapshot | [#25](https://github.com/aspyring/leave/issues/25) |
+| 2026-12-22, 16:19 Mauritius | Final pre-submission board: 27 Done, only [#25](https://github.com/aspyring/leave/issues/25) Todo. | [Dated snapshot](./docs/evidence/Handover.md#board-at-handover) |
 
 The [initial commit](https://github.com/aspyring/leave/commit/eae992e) preceded the [local stack](https://github.com/aspyring/leave/commit/f522e86). The database work separated [schema](https://github.com/aspyring/leave/commit/4cd3849), [startup and seeding](https://github.com/aspyring/leave/commit/f2441cb) and [persistence evidence](https://github.com/aspyring/leave/commit/54d7c42).
 
@@ -1221,7 +1224,7 @@ The [initial commit](https://github.com/aspyring/leave/commit/eae992e) preceded 
 | [#12](https://github.com/aspyring/leave/issues/12), [#13](https://github.com/aspyring/leave/issues/13), [#14](https://github.com/aspyring/leave/issues/14), [#15](https://github.com/aspyring/leave/issues/15), [#16](https://github.com/aspyring/leave/issues/16) | [#31](https://github.com/aspyring/leave/pull/31), [#32](https://github.com/aspyring/leave/pull/32), [#33](https://github.com/aspyring/leave/pull/33), [#34](https://github.com/aspyring/leave/pull/34), [#35](https://github.com/aspyring/leave/pull/35) |
 | [#18](https://github.com/aspyring/leave/issues/18) | [#36](https://github.com/aspyring/leave/pull/36) |
 
-Issue [#11](https://github.com/aspyring/leave/issues/11) is closed and cites [#28](https://github.com/aspyring/leave/pull/28), [#27](https://github.com/aspyring/leave/pull/27). Both pull requests were described, validated and merged, but no explicit self-review record was found in merged PR descriptions, comments or reviews. Candidate confirmation is still needed.
+**Candidate confirmation, 22 December 2026.** I personally reviewed all [21 merged pull requests](./docs/evidence/Handover.md#merged-changes), including [#27](https://github.com/aspyring/leave/pull/27) and [#28](https://github.com/aspyring/leave/pull/28) cited in [issue #11](https://github.com/aspyring/leave/issues/11). This confirmation records my self-review separately from GitHub’s formal review history.
 
 ### Subsequent delivery
 
@@ -1233,7 +1236,7 @@ Issue [#11](https://github.com/aspyring/leave/issues/11) is closed and cites [#2
 | 21 Dec | [#26](https://github.com/aspyring/leave/issues/26) added local capture and [#47](https://github.com/aspyring/leave/issues/47) added shared history before the redesign. The [approved sequence](#16-changes-to-the-plan) differed from the original dependency on [#19](https://github.com/aspyring/leave/issues/19) for notifications. | [#46](https://github.com/aspyring/leave/pull/46), [#49](https://github.com/aspyring/leave/pull/49) |
 | 22 Dec | [#19](https://github.com/aspyring/leave/issues/19) delivered the redesign. [#20](https://github.com/aspyring/leave/issues/20) included the [role-switch correction](https://github.com/aspyring/leave/commit/ed040bd) and [regression](#qa20-final). The [clock log](https://github.com/aspyring/leave/commit/9561e12) followed. | [#50](https://github.com/aspyring/leave/pull/50), [#51](https://github.com/aspyring/leave/pull/51), [#52](https://github.com/aspyring/leave/pull/52) |
 
-**22 December 2026 update.** The issue list shows [#20](https://github.com/aspyring/leave/issues/20) and [#24](https://github.com/aspyring/leave/issues/24) closed. Closure does not supply a new unaided setup record or change the [evidence gaps](#q20-handover). [Candidate checks](#candidate-performed-manual-qa) are separate from pull request self-review.
+**22 December 2026 update.** The [board snapshot](./docs/evidence/Handover.md#board-at-handover) records the position after regression and documentation work. Public access and [clean-clone setup](./docs/evidence/Handover.md#public-access-and-setup) were checked separately.
 
 <a name="future-ideas"></a>
 
@@ -1255,7 +1258,7 @@ For [IDEA-02](#idea-02), an authorised manager would see only the selected emplo
 <a name="qa20-final"></a>
 ### Final regression — 22 December 2026
 
-**52 Pass, 2 Fail and 1 Not Tested across 55 scenarios.** The two failures are evidence gaps in [delivery](#qa31) and [handover](#qa32), not broken leave workflows. The [pending edit](#qa23) was excluded under [D63](#d63). [QA24](#qa24) counts only the stale-decision check as a pass; its editing cases are **Not Tested**. No application failure remained open after the [role-switch retest](#b28).
+**54 Pass, 0 Fail and 1 Not Tested across 55 scenarios after the handover recheck.** The original regression recorded 52 Pass, 2 Fail and 1 Not Tested. Only [QA31](#qa31) and [QA32](#qa32) changed on [recheck](#q20-handover). The [pending edit](#qa23) was excluded under [D63](#d63). [QA24](#qa24) counts only the stale-decision check as a pass; its editing cases are **Not Tested**. No application failure remained open after the [role-switch retest](#b28).
 
 The agent ran [#20](https://github.com/aspyring/leave/issues/20) on [92a1157](https://github.com/aspyring/leave/commit/92a1157ffef8c7012342ab605ce53acbf7cb8efa), the [#50](https://github.com/aspyring/leave/pull/50) merge for [#19](https://github.com/aspyring/leave/issues/19), and on the [corrected application](https://github.com/aspyring/leave/commit/ed040bd). The dated observations below are agent verification, not candidate sign-off.
 
@@ -1385,11 +1388,13 @@ The earlier run on `leave20perf-2210`, before [B28](#b28), provided a comparison
 <a name="q20-handover"></a>
 #### Delivery and handover findings
 
-At the 22 December [tracker review](https://github.com/users/aspyring/projects/2), the board showed 28 items: 22 Done, [#20](https://github.com/aspyring/leave/issues/20) In Progress and five Todo. The [initial image](#dated-evidence) lacks a confirmed capture date. The merged PRs include validation, but no explicit candidate self-review was found in the 19 descriptions, reviews or comments inspected. The live board is not a dated final snapshot. [QA31](#qa31) therefore fails the full traceability criterion.
+**Original review — 22 December 2026.** At the 22 December [tracker review](https://github.com/users/aspyring/projects/2), the board showed 28 items: 22 Done, [#20](https://github.com/aspyring/leave/issues/20) In Progress and five Todo. The [initial image](#dated-evidence) lacks a confirmed capture date. The merged PRs include validation, but no explicit candidate self-review was found in the 19 descriptions, reviews or comments inspected. The live board is not a dated final snapshot. [QA31](#qa31) therefore failed the full traceability criterion.
 
-[QA32](#qa32) fails the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate manual QA and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) remain separate. The earlier clean-clone check was not repeated as a final submission exercise. The candidate has supplied [clock entries](./docs/evidence/log.csv) totalling 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December, with an estimated allocation to the effort phases below. This does not imply candidate manual review or completion of unexecuted work.
+[QA32](#qa32) failed the full readiness review: [defect reconciliation](https://github.com/aspyring/leave/issues/21), [final diagrams and README](https://github.com/aspyring/leave/issues/22), [candidate manual QA and AI record](https://github.com/aspyring/leave/issues/23), [unaided clean checkout](https://github.com/aspyring/leave/issues/24) and [submission evidence](https://github.com/aspyring/leave/issues/25) were separate at that point. The earlier clean-clone check was not repeated as a final submission exercise. The candidate has supplied [clock entries](./docs/evidence/log.csv) totalling 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December, with an estimated allocation to the effort phases below. This does not imply candidate manual review or completion of unexecuted work.
 
-**Remaining candidate checks.** These are suggested manual checks on disposable data, not additional claims of work completed.
+**Recheck — 22 December 2026, after publication.** The [dated board and merge record](./docs/evidence/Handover.md) and [candidate self-review](#pull-request) establish delivery traceability. The [manual QA confirmation](#candidate-performed-manual-qa), [clean-clone results](./docs/evidence/Handover.md#public-access-and-setup), [design review](#125-design-deliverables), [defect retests](#20-defects-fixes-and-retests) and [effort record](#22-effort-and-ai-record) complete the handover review. The documentation check repaired two links to the historical [UC-07](#uc-07) and verified the report and supporting files. Sending the public link is a separate [submission task](https://github.com/aspyring/leave/issues/25).
+
+**Manual regression checklist from the original review.** The candidate subsequently confirmed manual coverage. These steps describe the scope, not individual execution logs.
 
 1. In separate employee and manager profiles, submit a full day and two complementary halves. Compare the reservations with the owner's list and the manager's queue. Approve, reject with a reason and cancel different requests. Compare the owner's details and balances with the API and [stored charges](./docs/evidence/qa20/check.sql).
 2. Check that a second employee cannot access those requests. Leave one review open while the owner cancels. Confirm that the stale action requires a fresh review. Repeat the [role switch](#qa48) on this fix and check sign-out and expiry.
@@ -1453,8 +1458,8 @@ The [earlier test suite](./docs/evidence/MVP.md#automated-regression-tests), [br
 | <a name="qa28"></a>QA28 · **Pass**<br>Credential and configuration review | Inspect password persistence, example configuration and tracked files.<br>**Expected:** Passwords are hashed; no real credentials or secrets are tracked. | [22 Dec · HTTP](#q20-api): Review and SQL: three distinct password verifiers, ignored local environment file, tracked example and no exposed secret identified in reviewed changes.<br><br>**Earlier (Pass):** The review covered PasswordHasher and hash upgrades, distinct stored employee hashes, the tracked example and the ignored local configuration. No real credential was identified in the files reviewed.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa29"></a>QA29 · **Pass**<br>Concurrent decisions | Send competing approval and rejection calls for one pending request.<br>**Expected:** Only one succeeds; the competing stale decision returns HTTP 409; decision metadata and any balance remain consistent. | [22 Dec · Tests](#q20-races): Two authenticated reviewers: one 200 and one 409. Only the winner supplied saved metadata and a notification attempt.<br><br>**Earlier (Pass):** Approval returned 200 and rejection returned 409. Only one decision was stored, at version 2. The coordinated two-reviewer test passed.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa30"></a>QA30 · **Pass**<br>Usability and accessibility | Use keyboard for both roles; exercise loading, empty lists, invalid input and API failure.<br>**Expected:** Controls remain accessible and feedback explains the state and next action. | [22 Dec · Browser](#q20-journeys): Browser: both roles traversed controls by keyboard. Loading, empty, invalid, retry and confirmed states remained distinct.<br><br>**Earlier (Pass):** The agent used the keyboard and observed loading, empty lists, validation and a queue failure. Refresh restored the queue.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
-| <a name="qa31"></a>QA31 · **Pass**<br>Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR.<br>**Expected:** Required history and validation evidence are accessible. | [22 Dec · Review](#q20-handover): Review failed the full evidence criterion. The board and merge history exist, but dated board evidence and explicit candidate self-review are incomplete.<br><br>**Earlier (Partial):** The agent inspected the board, dependencies, initial image, commits and pull request validation. The capture date, progress and final board evidence and explicit self-review were incomplete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
-| <a name="qa32"></a>QA32 · **Fail**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | [22 Dec · Review](#q20-handover): The clock log supplied in [docs/evidence/log.csv](./docs/evidence/log.csv) records 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December. The README now includes an explicitly estimated phase allocation; the source log does not time individual activities within mixed sessions. Handover remains incomplete because candidate manual QA, final diagrams and README reconciliation, the unaided clean checkout and submission evidence remain open. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point. The log is now recorded and allocated, but the remaining checklist criteria are not complete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
+| <a name="qa31"></a>QA31 · **Pass**<br>Delivery traceability | Inspect tracker snapshots, task dependencies, task completion checks, commits and merged PR.<br>**Expected:** Required history and validation evidence are accessible. | **22 Dec · Recheck:** The [public board snapshot and merge history](./docs/evidence/Handover.md) show 28 tasks and 21 merged PRs. The [task register](#17-task-tracking-and-evidence) links dependencies and completion checks. I confirmed [self-review](#pull-request).<br><br>[Original review (Fail)](#q20-handover): Review failed the full evidence criterion. The board and merge history existed, but dated board evidence and explicit candidate self-review were incomplete at that point.<br><br>**Earlier (Partial):** The agent inspected the board, dependencies, initial image, commits and pull request validation. The capture date, progress and final board evidence and explicit self-review were incomplete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
+| <a name="qa32"></a>QA32 · **Pass**<br>Handover review | Review README against the [submission readiness](#submission-readiness) checklist, final regression results, defects, retests, actual effort, AI record and evidence.<br>**Expected:** Required sections are complete; claims match observations and links resolve. | **22 Dec · Recheck:** The [readiness review](#q20-handover) reconciled the required sections, manual QA, regression results, fixes, effort and AI contributions. [Setup and access](./docs/evidence/Handover.md#public-access-and-setup) passed and local links resolve. Submission itself is pending.<br><br>[Original review (Fail)](#q20-handover): The clock log supplied in [docs/evidence/log.csv](./docs/evidence/log.csv) records 1,404.5 minutes (23 hours 24.5 minutes) across 17–21 December. The README now includes an explicitly estimated phase allocation; the source log does not time individual activities within mixed sessions. At that review, candidate manual QA, final diagrams and README reconciliation, the unaided clean checkout and submission evidence were outstanding. These are not application failures.<br><br>**Earlier (Partial):** The agent reviewed the checklist. Candidate QA, the time log, final diagrams, placeholders, evidence and the final link review remained open at that point. The log is now recorded and allocated, but the remaining checklist criteria are not complete.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 | <a name="qa33"></a>QA33 · **Pass**<br>Automated API integration checks (Should) | Run the documented xUnit/WebApplicationFactory suite against isolated PostgreSQL Testcontainers fixtures; record the command, commit, test counts and outcomes, including concurrent operations.<br>**Expected:** Applicable high-risk checks in [verification plan](#automated-api-integration-tests) pass; any failed, deferred or omitted checks are disclosed. Manual QA is recorded separately. | [22 Dec · Build](#q20-build): Automated: the complete Release suite passed 248 tests with no failures or skips. A focused repeat passed 54, not 54 additional tests.<br><br>**Earlier (Pass):** At [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) the Release suite recorded 159 passes, 0 failures and 0 skips, including competing PostgreSQL operations and rollback. Optional rules were deferred.<br>[Agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) |
 
 ### Session security, dates and consistency
@@ -1514,6 +1519,8 @@ The [earlier test suite](./docs/evidence/MVP.md#automated-regression-tests), [br
 
 ### Candidate-performed manual QA
 
+**22 December 2026 · Final confirmation.** I manually repeated all the QA checks the agent performed. This confirmation covers the executed checks, not deferred editing or other untested cases. The recorded timings, automated test counts, screenshots and database extracts remain the agent’s evidence unless specifically attributed to me.
+
 **22 December 2026 update.** I confirmed that I personally completed the eleven-point Mailpit review and approved the final visual refinement. This is my confirmation, not a reconstruction of individual steps or a claim that I ran the agent’s [delivery probes](#q20-mail).
 
 **18 December 2026.** I performed the two checks below myself. The agent’s regression results and the earlier verification records are reported separately.
@@ -1566,7 +1573,7 @@ Results apply to the revision tested. Test counts are not cumulative.
 
 ## 20. Defects, fixes and retests
 
-The automated checks found no new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](./docs/evidence/MVP.md#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. Missing self-review evidence and incomplete handover records are disclosed in [section 17](#17-task-tracking-and-evidence) and [section 21](#21-status-and-limitations), not counted as product fixes.
+The automated checks found no new defect in the mandatory workflow at [74b97ea](https://github.com/aspyring/leave/commit/74b97ea) during the [regression](./docs/evidence/MVP.md#mandatory-mvp-regression). [B1](#b1)–[B9](#b9) below are historical fixes and retests. The [handover recheck](#q20-handover) concerns evidence, not application defects.
 
 | Defect and check | Observed problem | Fix and retest | Status |
 |---|---|---|---|
@@ -1603,7 +1610,7 @@ The automated checks found no new defect in the mandatory workflow at [74b97ea](
 
 ## 21. Status and limitations
 
-The [final regression](#qa20-final) covered submission, approval, rejection, cancellation and retrieval of saved outcomes. The [infrastructure checks](./docs/evidence/Setup.md#infrastructure-verification) and [agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) describe the automated and direct checks. I separately confirmed [persistence, a change of role across browser tabs and the eleven-point notification review](#candidate-performed-manual-qa). The remaining manual checks and final handover are still open.
+The [final regression](#qa20-final) covered submission, approval, rejection, cancellation and retrieval of saved outcomes. The [infrastructure checks](./docs/evidence/Setup.md#infrastructure-verification) and [agent regression](./docs/evidence/MVP.md#mandatory-mvp-regression) describe the automated and direct checks. I [confirmed manual coverage](#candidate-performed-manual-qa) separately.
 
 | Area | Status | Notes |
 |---|---|---|
@@ -1629,14 +1636,14 @@ The [final regression](#qa20-final) covered submission, approval, rejection, can
 - General manager decision history is implemented; [employee-specific history](#idea-02) is deferred. [Decision emails](#fr-13) are local, shared and best-effort, not guaranteed external delivery.
 - **A lost decision response.** If the connection drops just after a manager approves a request, it may disappear from the queue. The queue alone cannot tell the manager whether it was approved, rejected or cancelled. I would not treat an empty queue as proof of approval. A draft rejection reason is held in memory and is lost on reload, session loss or a version change. Editing is not implemented.
 
-### Assessment evidence still to reconcile
+### Assessment scope and outstanding submission
 
 - The planning answers describe the intended product. The application excludes weekends and public holidays from new leave charges and tracks balances, including single-date half days, but does not support editing. Managers can filter shared decisions by outcome but cannot search by employee. See [FR-08](#fr-08), [FR-09](#fr-09), [FR-10](#fr-10), [FR-11](#fr-11) and [FR-12](#fr-12).
 - [NFR-10](#nfr-10) and [D33](#d33) describe manual frontend QA. Later evidence also records retained Playwright checks and automated calculation tests. These supplement rather than replace the candidate’s manual checks.
-- The original **Partial** observations remain historical. The [current assessment](#qa20-final) separates the excluded cases in [QA24](#qa24) and records the unmet evidence criteria in [QA31](#qa31) and [QA32](#qa32). Their observations identify the remaining checks. The later [QA44](#qa44) update preserves the earlier partial finding. The dated [scope decision](#d63) supersedes the earlier edit proposal. The matrix links to scope and current limitations instead.
+- The earlier Partial and Fail observations describe their original reviews. The [recheck](#q20-handover) resolves the evidence gaps in [QA31](#qa31) and [QA32](#qa32), not the excluded edit cases in [QA23](#qa23) and [QA24](#qa24).
 - [QA40](#qa40) was partial in the earlier decision check and passed in the later regression using separate controlled clocks. That is not evidence of a single synchronised browser and server run.
 
-No unresolved application defect was recorded after [B28](#b28). The failures in [QA31](#qa31) and [QA32](#qa32) concern evidence. The [clock log](#actual-effort) covers 17–21 December, not a complete submission record. Explicit pull request self-review, final board evidence, outstanding candidate checks and submission remain unconfirmed.
+No application defect remained open after [B28](#b28). The [clock log](#actual-effort) covers 17–21 December only. The [final board](./docs/evidence/Handover.md#board-at-handover) records the remaining submission task. No delivery receipt is claimed.
 
 ### Submission readiness
 
@@ -1646,14 +1653,15 @@ Apply the following checklist before submission ([D35](#d35)). Unchecked items a
 - [x] Manager approval and rejection both work, with the required decision metadata and rejection reason.
 - [x] Authentication, role and ownership restrictions are verified directly against the API.
 - [x] Data survives normal container restarts; Docker setup is verified from a clean clone.
-- [ ] Mandatory manual QA and final regression have been executed and documented across UI, API and database. The [agent regression](#qa20-final) and [candidate checks](#candidate-performed-manual-qa) are recorded. Remaining candidate manual sign-off is separate.
+- [x] The [final regression](#qa20-final) and [candidate manual confirmation](#candidate-performed-manual-qa) cover the UI, API and database.
 - [x] Defects, fixes, retests, deferred features and remaining limitations are documented.
 - [x] All four design views have been [checked against the schema and API](#125-design-deliverables), with deferred features identified.
-- [ ] Task tracker history, initial and progress evidence and incremental commits are accessible.
-- [ ] At least one meaningful pull request has validation evidence, is self-reviewed and merged.
-- [ ] Actual effort and AI contributions/checks are recorded separately from estimates.
-- [ ] README links, setup instructions and evidence are checked; placeholders and guidance comments are resolved or explicitly disclosed.
-- [ ] No real credentials, secrets or personal data are committed; the public GitHub repository is ready for submission through the provided channel.
+- [x] Task tracker history, initial and progress evidence and incremental commits are accessible.
+- [x] At least one meaningful pull request has validation evidence, is self-reviewed and merged.
+- [x] Actual effort and AI contributions/checks are recorded separately from estimates.
+- [x] README links, setup instructions and evidence are checked; placeholders and guidance comments are resolved or explicitly disclosed.
+- [x] The [repository and board are publicly accessible](./docs/evidence/Handover.md#public-access-and-setup). The [credential review](#qa28) found no exposed secrets in the reviewed material.
+- [ ] Send the public repository link through the assessment channel and record submission ([#25](https://github.com/aspyring/leave/issues/25)).
 
 <a name="12-effort-and-ai-record"></a>
 
@@ -1713,11 +1721,11 @@ The [#43](https://github.com/aspyring/leave/issues/43) work included public-holi
 
 The agent began the implementation baseline at 00:26 Mauritius time on 22 December, after the design review. Work included theme integration, employee and manager changes, browser checks, defect retests and evidence. The first implementation session ran until about 00:56. The agent resumed evidence and documentation work at 04:52 after an interruption. The gap is not recorded as work. This is an agent activity record, not a candidate time entry. No candidate clock log was supplied for [#19](https://github.com/aspyring/leave/issues/19).
 
-At 05:07 Mauritius time the agent began the [colour follow-up](./docs/evidence/Accessibility.md#colour-and-calendar-follow-up). No candidate time was inferred from this session.
+At 05:07 Mauritius time the agent began the [colour follow-up](./docs/evidence/Accessibility.md#colour-and-calendar-follow-up).
 
-On 22 December the agent also completed the [frontend coverage audit](./docs/evidence/Accessibility.md#final-frontend-coverage-audit), including targeted failure checks, a dialog fix and a final regression. This is not candidate manual QA.
+On 22 December the agent also completed the [frontend coverage audit](./docs/evidence/Accessibility.md#final-frontend-coverage-audit), including targeted failure checks, a dialog fix and a final regression.
 
-**22 December, Mauritius.** The agent began [#20](https://github.com/aspyring/leave/issues/20) execution at 10:21. The first timed workload ran from 10:31:30 to 10:41:30 and the post-fix assessment from 10:49:19 to 10:59:19, alongside other work. The natural expiry observation ended at 11:25. Through cleanup and evidence review at 11:26, elapsed time was approximately 65 minutes, including concurrent checks and waiting. This is elapsed agent activity, not candidate hours.
+**22 December, Mauritius.** The agent began [#20](https://github.com/aspyring/leave/issues/20) execution at 10:21. The first timed workload ran from 10:31:30 to 10:41:30 and the post-fix assessment from 10:49:19 to 10:59:19, alongside other work. The natural expiry observation ended at 11:25. Through cleanup and evidence review at 11:26, elapsed time was approximately 65 minutes, including concurrent checks and waiting.
 
 ### AI tools used
 
@@ -1749,3 +1757,4 @@ The table records each contribution at the time it was made. A pending review re
 | Codex ([#19](https://github.com/aspyring/leave/issues/19) follow-up) | Applied the candidate's palette feedback, inspected the earlier picker and tested resolved CSS in Chromium. | [Contrast, screenshots and regression results](./docs/evidence/Accessibility.md#colour-and-calendar-follow-up). Candidate review remains separate. |
 | Codex ([#19](https://github.com/aspyring/leave/issues/19) verification) | Compared existing browser evidence with delivered controls, reproduced and fixed [B27](#b27), and retained mutation and recovery checks. | [Final matrix and limitations](./docs/evidence/Accessibility.md#final-frontend-coverage-audit). The candidate accepted the appearance, not the agent's QA as personal testing. |
 | Codex (report restructuring, 22 December 2026) | Reorganised the assessment and separated operational references and historical evidence. | Checked the original registers, Markdown navigation and Mermaid rendering. The backend and frontend suites passed again (248 and 43 tests respectively). No new browser journey or candidate self-review is claimed. |
+| Codex (handover recheck, 22 December 2026) | Captured the board and merge history, checked public access and tested an isolated clean clone. | [Results](./docs/evidence/Handover.md) are separate from my PR review and manual QA. |
